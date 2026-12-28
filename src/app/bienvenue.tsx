@@ -13,7 +13,7 @@ export default function Bienvenue() {
       <View style={styles.tete}>
         <Marque taille={76} />
         <Texte taille={36} ligne={40} gras={700} serre={-1.1} accessibilityRole="header" style={styles.titre}>
-          Séance
+          Velvo
         </Texte>
         <Texte ligne={25} couleur="rgba(255,255,255,.8)" style={styles.texte}>
           Ajoute les codes ou le lien de ton fournisseur pour retrouver tes chaînes, tes films et tes séries.

@@ -1,7 +1,7 @@
-# Séance
+# Velvo
 
 Chaînes en direct, films et séries sur iPhone, depuis un compte Xtream Codes, un lien M3U ou un fichier.
-« Séance » est un nom provisoire : il se change dans `app.json`.
+De « velours », celui des fauteuils et des rideaux de cinéma.
 
 ## Essayer sur l’iPhone
 
@@ -14,7 +14,7 @@ Dans Expo Go, il manque deux choses : le lecteur VLC (films MKV) et le Chromecas
 ## Version complète
 
 `.github/workflows/iphone.yml` la compile sur un Mac de GitHub, à la demande (`gh workflow run iphone.yml`).
-Le fichier `Seance.ipa` obtenu n’est pas signé : il se signe avec un certificat développeur, puis s’installe.
+Le fichier `Velvo.ipa` obtenu n’est pas signé : il se signe avec un certificat développeur, puis s’installe.
 Sans abonnement développeur, l’installation est à refaire tous les 7 jours.
 
 ## Fiches détaillées

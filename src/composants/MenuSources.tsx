@@ -10,7 +10,7 @@ import { Texte } from './Texte';
 
 /** Nom de la source affichée ; se touche pour en changer. */
 export function BoutonSource({ onOuvrir, ouvert }: { onOuvrir: () => void; ouvert: boolean }) {
-  const nom = useSources((e) => (e.active === TOUTES ? 'Toutes' : e.sources.find((s) => s.id === e.active)?.nom)) ?? 'Séance';
+  const nom = useSources((e) => (e.active === TOUTES ? 'Toutes' : e.sources.find((s) => s.id === e.active)?.nom)) ?? 'Velvo';
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`Source : ${nom}`} accessibilityState={{ expanded: ouvert }} onPress={onOuvrir} style={styles.bouton}>
       <Texte taille={24} ligne={30} gras={700} serre={-0.4} uneLigne style={styles.nom}>

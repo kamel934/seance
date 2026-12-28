@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary        = 'Garde les téléchargements hors des sauvegardes iCloud'
   s.description    = 'Garde les téléchargements hors des sauvegardes iCloud'
   s.license        = 'MIT'
-  s.author         = 'Séance'
+  s.author         = 'Velvo'
   s.homepage       = 'https://docs.expo.dev/modules/overview/'
   s.platforms      = { :ios => '16.4' }
   s.swift_version  = '5.9'

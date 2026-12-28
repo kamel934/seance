@@ -1,16 +1,16 @@
 {
   "expo": {
-    "name": "Séance",
-    "slug": "seance",
+    "name": "Velvo",
+    "slug": "velvo",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icone.png",
-    "scheme": "seance",
+    "scheme": "velvo",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#14161b",
     "primaryColor": "#14161b",
     "ios": {
-      "bundleIdentifier": "app.seance.tv",
+      "bundleIdentifier": "app.velvo.tv",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false

@@ -23,7 +23,7 @@ for (const [cas, utilisateur, motDePasse, message] of [
   test(`${cas} est expliqué`, async ({ page, fournisseur }) => {
     await saisir(page, fournisseur.url, utilisateur, motDePasse);
     await expect(page.getByText(message).filter({ visible: true }).last()).toBeVisible();
-    await expect(titre(page, 'Séance')).toBeVisible();
+    await expect(titre(page, 'Velvo')).toBeVisible();
   });
 
 test('un lien M3U donne aussi les chaînes, les films et les séries', async ({ page, fournisseur }) => {

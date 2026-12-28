@@ -97,6 +97,7 @@ export function FormulaireSource({ onAjoutee }: { onAjoutee?: (source: Source) =
         onChoisir={(t) => {
           setType(t);
           setErreur(undefined);
+          setAide(AIDE);
         }}
       />
       {type !== 'fichier' && (
