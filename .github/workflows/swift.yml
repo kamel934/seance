@@ -1,0 +1,14 @@
+# Vérifie le cœur en Swift à chaque envoi sur la branche swift.
+name: Swift
+on:
+  push:
+    branches: [swift]
+permissions:
+  contents: read
+jobs:
+  coeur:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path swift 2>&1 | tail -n 200; exit ${PIPESTATUS[0]}
