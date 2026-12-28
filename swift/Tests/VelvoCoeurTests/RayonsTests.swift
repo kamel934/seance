@@ -36,7 +36,7 @@ func lePrefixeSeLitDansToutesLesEcritures(brut: String, prefixe: String?, reste:
 
 private func catalogue() throws -> Catalogue {
     var b = Brut()
-    b.categories = monde().enumerated().map { .init(genre: $1.hasPrefix("[") ? .films : .direct, cle: String($0), nom: $1) }
+    b.categories = monde().enumerated().map { (genre: $1.hasPrefix("[") ? Genre.films : Genre.direct, cle: String($0), nom: $1) }
     for (i, k) in b.categories.enumerated() {
         if k.genre == .direct { b.chaines.append(.init(nom: "Sport 1", categories: [k.cle], acces: AccesFlux(flux: String(i)))) }
         else { b.films.append(.init(nom: "Film \(i)", categories: [k.cle], acces: AccesFlux(flux: String(i)))) }
