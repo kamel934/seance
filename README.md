@@ -13,9 +13,14 @@ Dans Expo Go, il manque deux choses : le lecteur VLC (films MKV) et le Chromecas
 
 ## Version complète
 
-`.github/workflows/iphone.yml` la compile sur un Mac de GitHub, à la demande. Cette recette n’a pas encore été essayée.
-Le fichier `Seance.ipa` obtenu n’est pas signé : il faut un identifiant Apple pour l’installer.
+`.github/workflows/iphone.yml` la compile sur un Mac de GitHub, à la demande (`gh workflow run iphone.yml`).
+Le fichier `Seance.ipa` obtenu n’est pas signé : il se signe avec un certificat développeur, puis s’installe.
 Sans abonnement développeur, l’installation est à refaire tous les 7 jours.
+
+## Fiches détaillées
+
+Acteurs, sagas et résumés viennent de TMDB. Chacun crée sa clé gratuite et la colle dans les réglages de l’appli.
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Vérifier
 

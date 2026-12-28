@@ -3,7 +3,8 @@
  * Ne connaît pas le module de Google : il parle à un `Lien`, branché ailleurs.
  */
 import { direPanneTele, type EssaiTele, type Panne } from './lecture';
-import type { Media, Piste } from './seance';
+import type { Version } from './catalogue';
+import { memeOeuvre, type Media, type Piste } from './seance';
 
 export interface Appareil {
   id: string;
@@ -16,6 +17,8 @@ export interface VideoTele extends EssaiTele {
   direct: boolean;
   /** Secondes. */
   depart: number;
+  /** 1 : vitesse normale. */
+  vitesse: number;
   titre: string;
   sousTitre?: string;
   image?: string;
@@ -33,6 +36,7 @@ export interface Lien {
   /** De 0 à 1. */
   volume: (v: number) => Promise<void>;
   pistes: (cles: string[]) => Promise<void>;
+  vitesse: (v: number) => Promise<void>;
 }
 
 export type SignalTele =
@@ -56,11 +60,12 @@ export interface EtatTele {
   position: number;
   duree: number;
   volume: number;
+  vitesse: number;
   audio: Piste[];
   sousTitres: Piste[];
 }
 
-const SANS_VIDEO = { media: undefined, panne: undefined, phase: 'repos', joue: false, position: 0, duree: 0, audio: [], sousTitres: [] } as const satisfies Partial<EtatTele>;
+const SANS_VIDEO = { media: undefined, panne: undefined, phase: 'repos', joue: false, position: 0, duree: 0, vitesse: 1, audio: [], sousTitres: [] } as const satisfies Partial<EtatTele>;
 export const SANS_TELE: EtatTele = { ...SANS_VIDEO, audio: [], sousTitres: [], connexion: 'aucune', appareil: undefined, echec: undefined, volume: 0 };
 
 export interface DehorsTele {
@@ -118,7 +123,7 @@ export function creerTele({ lien, essais, publier, noter: enregistrer, suivant, 
     // La télé peut encore donner la position de la vidéo d’avant.
     cible = { position: etat.position, jusque: envoi + 8_000 };
     mettre({ phase: 'chargement', panne: undefined, joue: true, audio: [], sousTitres: [] });
-    lien.charger({ ...essai, cle: media.cle, direct, depart: direct ? 0 : etat.position, titre: media.titre, sousTitre: media.sousTitre, image: media.image }).catch(refuser);
+    lien.charger({ ...essai, cle: media.cle, direct, depart: direct ? 0 : etat.position, vitesse: etat.vitesse, titre: media.titre, sousTitre: media.sousTitre, image: media.image }).catch(refuser);
   }
 
   function echouer() {
@@ -145,10 +150,11 @@ export function creerTele({ lien, essais, publier, noter: enregistrer, suivant, 
 
     envoyer(media: Media) {
       noter();
+      const vitesse = memeOeuvre(etat.media, media) ? etat.vitesse : 1;
       liste = essais(media);
       rang = 0;
       note = Date.now();
-      mettre({ ...SANS_VIDEO, audio: [], sousTitres: [], media, position: media.depart ?? 0 });
+      mettre({ ...SANS_VIDEO, audio: [], sousTitres: [], vitesse, media, position: media.depart ?? 0 });
       charger();
     },
 
@@ -213,6 +219,19 @@ export function creerTele({ lien, essais, publier, noter: enregistrer, suivant, 
     choisirSousTitre(cle: string | undefined) {
       mettre({ sousTitres: etat.sousTitres.map((p) => ({ ...p, active: p.cle === cle })) });
       activer();
+    },
+
+    choisirVitesse(vitesse: number) {
+      const { media, vitesse: avant } = etat;
+      if (!media || media.genre === 'direct') return;
+      mettre({ vitesse });
+      // Certaines télés ne savent pas changer de vitesse : on montre ce qui se passe vraiment.
+      lien.vitesse(vitesse).catch(() => etat.media === media && etat.vitesse === vitesse && mettre({ vitesse: avant }));
+    },
+
+    /** La même vidéo dans une autre version, au même endroit. */
+    changerVersion(choisie: Version) {
+      if (etat.media) tele.envoyer({ ...etat.media, choisie, depart: etat.position });
     },
 
     /** Ce que dit la télé. */

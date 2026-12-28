@@ -9,6 +9,7 @@ import { catalogueActuel, catalogueOuvert, indexer } from './catalogue';
 import { chargerFicheSerie, ficheConnue, type Episode } from './fiches';
 import { usePreferences } from './preferences';
 import { useSources } from './sources';
+import { brancherMedias, mediaLocal } from './telechargements';
 import { versionChoisie } from './versions';
 
 const depart = (r: Repere): number => {
@@ -16,7 +17,7 @@ const depart = (r: Repere): number => {
   return a && !a.vu ? a.position : 0;
 };
 
-export const mediaChaine = (c: Chaine): Media => ({ cle: `direct:${c.id}`, genre: 'direct', titre: c.nom, image: c.logo, versions: c.versions });
+export const mediaChaine = (c: Chaine): Media => ({ cle: `direct:${c.id}`, genre: 'direct', titre: c.nom, image: c.logo, versions: c.versions, choisie: versionChoisie(`direct:${c.id}`, c.versions) });
 
 export function mediaFilm(f: Film): Media {
   const repere: Repere = { genre: 'film', id: f.id, titre: f.titre, image: ficheConnue(`film:${f.id}`)?.fond ?? f.affiche };
@@ -54,8 +55,10 @@ export async function mediaDepuisCle(cle: string): Promise<Media | undefined> {
   const film = genre === 'film' && films.get(id);
   if (film) return mediaFilm(film);
   const serie = genre === 'serie' && series.get(id);
-  return serie ? mediaEpisode(serie, (await chargerFicheSerie(serie)).episodes ?? [], Number(saison), Number(numero)) : undefined;
+  const episode = serie ? mediaEpisode(serie, (await chargerFicheSerie(serie)).episodes ?? [], Number(saison), Number(numero)) : undefined;
+  return episode ?? mediaLocal(cle);
 }
+brancherMedias(mediaDepuisCle);
 
 /** Un programme passé, si le fournisseur garde cette chaîne. */
 export function mediaRejeu(c: Chaine, p: Programme): Media | undefined {

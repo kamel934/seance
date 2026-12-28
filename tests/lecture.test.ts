@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Version } from '@/domaine/catalogue';
-import { adresseRejeu, apresErreur, essais, essaisTele, nomLangue } from '@/domaine/lecture';
+import { adresseRejeu, apresErreur, essais, essaisTele, nomLangue, nomDefinition } from '@/domaine/lecture';
 import type { Source } from '@/domaine/source';
 
 const xtream = (hls: boolean): Source => ({ id: 'x', nom: 'Maison', hls, acces: { genre: 'xtream', serveur: 'http://exemple.test:8080', utilisateur: 'jean@mail', motDePasse: 'a/b' } });
@@ -125,3 +125,13 @@ describe('Nommer une langue', () => {
     ['ar', 'Arabic', 'Arabe'],
   ])('%s, « %s »', (code, nom, attendu) => expect(nomLangue(code, nom, 3)).toBe(attendu));
 });
+
+it.each([
+  [3840, 1600, '4K'],
+  [1920, 1080, '1080p'],
+  [1920, 800, '1080p'],
+  [1440, 1080, '1080p'],
+  [1280, 720, '720p'],
+  [720, 576, '576p'],
+  [320, 180, '180p'],
+])('%i × %i s’appelle %s', (largeur, hauteur, nom) => expect(nomDefinition({ largeur, hauteur })).toBe(nom));

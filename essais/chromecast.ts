@@ -68,6 +68,9 @@ export async function poserChromecast(page: Page, options: OptionsChromecast = {
       async volume(v: number) {
         journal.push(`volume ${v.toFixed(2)}`);
       },
+      async vitesse(v: number) {
+        journal.push(`vitesse ${v}`);
+      },
       async pistes(cles: string[]) {
         journal.push(`pistes ${cles.join('+')}`);
       },

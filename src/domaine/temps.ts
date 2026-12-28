@@ -24,6 +24,12 @@ export const reste = (position: number, total: number): string => `reste ${duree
 /** « 8 248 » */
 export const nombre = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, FINE);
 
+/** « 1,4 Go », « 320 Mo » */
+export function octets(n: number): string {
+  if (n < 1e9) return `${Math.round(n / 1e6)}${ESPACE}Mo`;
+  return `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0).replace('.', ',')}${ESPACE}Go`;
+}
+
 /** « 1:01:15 » */
 export function minutage(secondes: number): string {
   const s = Math.floor(Math.abs(secondes));

@@ -6,7 +6,7 @@ import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, w
 import { Affiche } from '@/composants/Affiche';
 import { Attente } from '@/composants/Attente';
 import { BoutonDiffusion } from '@/composants/BoutonDiffusion';
-import { CarteChaine, CarteReprise, Tuile } from '@/composants/Cartes';
+import { CarteChaine, CarteReprise, CarteSoir, Tuile } from '@/composants/Cartes';
 import { EnTete } from '@/composants/EnTete';
 import { useBas } from '@/composants/useBas';
 import { BoutonSource, MenuSources } from '@/composants/MenuSources';
@@ -17,11 +17,17 @@ import { Vitrine } from '@/composants/Vitrine';
 import type { Catalogue, Film, Serie } from '@/domaine/catalogue';
 import { aLaUne, illustrer, trier } from '@/domaine/choix';
 import { aReprendre, type Avancement } from '@/domaine/reprise';
+import { direInedits } from '@/domaine/suivi';
 import { nombre } from '@/domaine/temps';
 import { aller } from '@/ecrans/aller';
 import { Chargement } from '@/ecrans/Chargement';
 import { categoriesDe, indexer, useCatalogue } from '@/etat/catalogue';
+import { basculerFavorite } from '@/etat/favoris';
+import { useMaintenant } from '@/etat/guide';
 import { usePreferences } from '@/etat/preferences';
+import { imageDe, useSoir } from '@/etat/soir';
+import { useNouveauxEpisodes } from '@/etat/suivi';
+import { useTelechargements } from '@/etat/telechargements';
 
 type Carte = { cle: string; genre: 'film' | 'serie'; oeuvre: Film | Serie };
 const LARGEUR = 124;
@@ -50,6 +56,12 @@ export default function Accueil() {
   });
   const nouveaux = (l: (Film | Serie)[], genre: Carte['genre']) => trier(l, 'ajout').slice(0, 24).map((oeuvre): Carte => ({ cle: oeuvre.id, genre, oeuvre }));
   const directs = useMemo(() => chainesAccueil(catalogue, derniereChaine ? [...chainesFavorites, derniereChaine] : chainesFavorites), [catalogue, chainesFavorites, derniereChaine]);
+  const inedits = useNouveauxEpisodes();
+  const gardes = useTelechargements((e) => e.liste).filter((t) => t.etat === 'fini').reverse();
+  const { soiree, matchs } = useSoir('accueil');
+  const maintenant = useMaintenant();
+  // Les matchs d’abord : ce sont eux que l’on rate.
+  const soir = [...matchs.slice(0, 6), ...soiree.filter((x) => !matchs.some((m) => m.chaine === x.chaine && m.programme === x.programme))].slice(0, 16);
   const categories = useMemo(() => {
     const possibles = categoriesDe(catalogue, 'films');
     const choisies = possibles.filter((k) => epinglees?.includes(k.id));
@@ -81,8 +93,31 @@ export default function Accueil() {
             cle={(r) => `${r.genre}:${r.id}`}
             rendre={(r) => <CarteReprise reprise={r} image={r.image ?? (r.genre === 'film' ? films : series).get(r.id)?.affiche} onPress={() => (r.genre === 'film' ? aller.lireFilm(r.id) : aller.lireEpisode(r.id, r.saison ?? 1, r.numero ?? 1))} onLongPress={() => oublier(r)} />}
           />
-          <Rangee titre="En direct maintenant" onTitre={() => router.navigate('/direct')} donnees={directs} cle={(c) => c.id} rendre={(c) => <CarteChaine chaine={c} onPress={() => aller.chaine(c.id)} />} />
+          <Rangee
+            titre="Nouveaux épisodes"
+            haut={reprises.length ? 34 : 4}
+            donnees={inedits}
+            cle={(x) => x.serie.id}
+            rendre={({ serie, episodes }) => <Affiche titre={serie.titre} annee={serie.annee} image={serie.affiche} pastille={direInedits(episodes)} largeur={LARGEUR} onPress={() => aller.serie(serie.id)} />}
+          />
+          <Rangee titre="En direct maintenant" onTitre={() => router.navigate('/direct')} donnees={directs} cle={(c) => c.id} rendre={(c) => <CarteChaine chaine={c} onPress={() => aller.chaine(c.id)} onLongPress={() => basculerFavorite(c)} />} />
+          <Rangee
+            titre="Ce soir"
+            haut={34}
+            onTitre={aller.ceSoir}
+            donnees={soir}
+            cle={(x) => `${x.chaine.id}@${x.programme.debut}`}
+            rendre={(x) => <CarteSoir {...x} image={imageDe(catalogue, x.programme.titre)} enCours={x.programme.debut <= maintenant} onPress={x.programme.debut <= maintenant ? () => aller.chaine(x.chaine.id) : aller.ceSoir} />}
+          />
           <Rangee titre="Ma liste" haut={34} donnees={liste} cle={(c) => c.cle} rendre={carte} />
+          <Rangee
+            titre="Sur l’iPhone"
+            haut={34}
+            onTitre={aller.telechargements}
+            donnees={gardes}
+            cle={(t) => t.cle}
+            rendre={(t) => <Affiche titre={t.repere.titre} image={t.affiche ?? t.repere.image} pastille={t.repere.genre === 'episode' ? `S${t.repere.saison} É${t.repere.numero}` : undefined} largeur={LARGEUR} onPress={() => (t.repere.genre === 'film' ? aller.lireFilm(t.repere.id) : aller.lireEpisode(t.repere.id, t.repere.saison ?? 0, t.repere.numero ?? 0))} />}
+          />
           <Rangee titre="Nouveaux films" haut={36} onTitre={() => router.navigate('/films')} donnees={nouveaux(catalogue.films, 'film')} cle={(c) => c.cle} rendre={carte} />
           <Rangee titre="Nouvelles séries" haut={36} onTitre={() => router.navigate('/series')} donnees={nouveaux(catalogue.series, 'serie')} cle={(c) => c.cle} rendre={carte} />
           <Rangee

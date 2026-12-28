@@ -4,12 +4,14 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withDecay, withTiming, type SharedValue } from 'react-native-reanimated';
 import { Logo } from '@/composants/Cartes';
+import { Icone } from '@/composants/Icone';
 import { Texte } from '@/composants/Texte';
 import { useBas } from '@/composants/useBas';
 import type { Chaine } from '@/domaine/catalogue';
 import { decouper, DEMI_HEURE, demiHeure, largeurDe, type Case } from '@/domaine/direct';
 import { heure } from '@/domaine/temps';
 import type { Programme } from '@/domaine/xtream';
+import { basculerFavorite, useFavorite } from '@/etat/favoris';
 import { useGuide, useGuideVisible } from '@/etat/guide';
 import { couleurs } from '@/theme';
 
@@ -134,14 +136,20 @@ interface PropsRang {
 
 const Rang = memo(function Rang({ chaine, debut, maintenant, de, a, x, active, choisi, onChaine, onProgramme }: PropsRang) {
   const programmes = useGuide((e) => e[chaine.id]);
+  const favorite = useFavorite(chaine.id);
   const cases = useMemo(() => decouper(programmes ?? [], debut, debut + DEMI_HEURES * DEMI_HEURE), [programmes, debut]);
   const suit = useAnimatedStyle(() => ({ transform: [{ translateX: -x.get() }] }));
   const heureQuIlEst = largeurDe(maintenant - debut);
   return (
     <View style={styles.rang}>
-      <Pressable accessibilityRole="button" accessibilityLabel={chaine.nom} onPress={() => onChaine(chaine)} style={styles.chaine}>
+      <Pressable accessibilityRole="button" accessibilityLabel={chaine.nom} accessibilityHint="Appui long : ajouter aux favoris ou en retirer" onPress={() => onChaine(chaine)} onLongPress={() => basculerFavorite(chaine)} style={styles.chaine}>
         <View style={[styles.logo, active && styles.active]}>
           <Logo chaine={chaine} largeur={60} hauteur={40} taille={13} />
+          {favorite && (
+            <View style={styles.etoile}>
+              <Icone nom="star" taille={13} plein couleur={couleurs.etoile} />
+            </View>
+          )}
         </View>
       </Pressable>
       <View style={styles.coupe}>
@@ -209,6 +217,7 @@ const styles = StyleSheet.create({
   chaine: { width: COLONNE, paddingLeft: 14 },
   logo: { width: 70, height: HAUTEUR, borderRadius: 10, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   active: { backgroundColor: 'rgba(255,255,255,.16)' },
+  etoile: { position: 'absolute', top: 4, left: 4 },
   cases: { width: LARGEUR, height: HAUTEUR + ECART },
   case: { position: 'absolute', top: 0, height: HAUTEUR, borderRadius: 10, overflow: 'hidden', justifyContent: 'center' },
   texte: { paddingHorizontal: 11 },

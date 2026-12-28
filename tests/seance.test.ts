@@ -18,6 +18,8 @@ function monter(liste: Essai[], { code = 200, langues = {} }: { code?: number; l
     audio: (c) => void ordres.push(`${nom} audio ${c}`),
     sousTitre: (c) => void ordres.push(`${nom} texte ${c ?? 'aucun'}`),
     muet: (m) => void ordres.push(`${nom} ${m ? 'muet' : 'son'}`),
+    vitesse: (v) => void ordres.push(`${nom} vitesse ${v}`),
+    image: (t) => void ordres.push(`${nom} image ${t?.hauteur ?? 'auto'}`),
     vider: () => void ordres.push(`${nom} vide`),
   });
   const pilotes = { apple: pilote('apple'), vlc: pilote('vlc') };
@@ -252,5 +254,49 @@ describe('Savoir si une vidéo passe déjà', () => {
     expect(memeLecture(film, { ...film, choisie: vost })).toBe(false);
     expect(memeLecture({ ...film, cle: 'film:y' }, film)).toBe(false);
     expect(memeLecture(undefined, film)).toBe(false);
+  });
+});
+
+describe('Vitesse, définition et version', () => {
+  const episode = (numero: number, id = 'marees'): Media => ({ cle: `serie:${id}:1:${numero}`, genre: 'episode', titre: 'Les Marées', versions: [], repere: { genre: 'episode', id, titre: 'Les Marées', saison: 1, numero } });
+
+  it('la vitesse suit les épisodes d’une série, puis redevient normale', () => {
+    const s = monter([essai('a')]);
+    s.seance.ouvrir(episode(1));
+    s.seance.choisirVitesse(1.5);
+    expect(s.ordres.at(-1)).toBe('apple vitesse 1.5');
+    s.seance.ouvrir(episode(2));
+    expect(s.voir().vitesse).toBe(1.5);
+    s.seance.ouvrir(episode(1, 'canaux'));
+    expect(s.voir().vitesse).toBe(1);
+  });
+
+  it('un direct ne change pas de vitesse', () => {
+    const s = monter([essai('a')]);
+    s.seance.ouvrir(CHAINE);
+    s.seance.choisirVitesse(2);
+    expect(s.voir().vitesse).toBe(1);
+  });
+
+  it('retient les définitions annoncées et celle à ne pas dépasser', () => {
+    const s = monter([essai('a')]);
+    const [grande, petite] = [{ largeur: 1920, hauteur: 1080 }, { largeur: 1280, hauteur: 720 }];
+    s.seance.ouvrir(FILM);
+    s.seance.signaler({ type: 'images', images: [grande, petite], image: grande });
+    s.seance.choisirImage(petite);
+    expect(s.voir()).toMatchObject({ images: [grande, petite], imageMax: petite });
+    expect(s.ordres.at(-1)).toBe('apple image 720');
+  });
+
+  it('changer de version reprend au même endroit, à la même vitesse', async () => {
+    const s = monter([essai('a')]);
+    const quatreK = { source: 'x', flux: '9', qualite: '4K' as const };
+    s.seance.ouvrir(FILM);
+    s.seance.signaler({ type: 'pret' });
+    s.seance.choisirVitesse(1.25);
+    await s.jouer(300);
+    s.seance.changerVersion(quatreK);
+    expect(s.voir()).toMatchObject({ media: { choisie: quatreK }, position: 300, vitesse: 1.25 });
+    expect(s.ordres.at(-1)).toBe('apple charge a à 300');
   });
 });

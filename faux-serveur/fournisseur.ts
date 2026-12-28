@@ -26,6 +26,8 @@ export interface Video {
   ajout: number;
   categorie: string;
   ext: string;
+  /** Épisodes ajoutés à la dernière saison pendant un essai. */
+  enPlus?: number;
   /** Titre du catalogue inventé, quand c’en est un. */
   modele?: string;
 }
@@ -164,7 +166,7 @@ export function episodesDe(serie: SerieFournie): EpisodeFourni[] {
   const saisons = modele?.saisons ?? 1 + (serie.id % 3);
   const resultat: EpisodeFourni[] = [];
   for (let s = 1; s <= saisons; s++)
-    for (let e = 1; e <= 8; e++) {
+    for (let e = 1; e <= 8 + (s === saisons ? (serie.enPlus ?? 0) : 0); e++) {
       const ecrit = modele?.id === 'maree' ? EPISODES[s - 1]?.[e - 1] : undefined;
       resultat.push({
         id: String(serie.id * 1000 + s * 20 + e),

@@ -18,7 +18,7 @@ import { memeLecture, type Media } from '@/domaine/seance';
 import { heure, minutage } from '@/domaine/temps';
 import { aller } from '@/ecrans/aller';
 import { ChoixTele } from '@/ecrans/lecture/ChoixTele';
-import { Langues } from '@/ecrans/lecture/Langues';
+import { Reglages } from '@/ecrans/lecture/Reglages';
 import { indexer, useCatalogue } from '@/etat/catalogue';
 import { idChaine, regarder, useGroupe } from '@/etat/direct';
 import { programmeA, useMaintenant, useProgrammes } from '@/etat/guide';
@@ -92,12 +92,12 @@ function useCible({ film, serie, saison, numero, chaine }: Params): Media | unde
 function Telecommande({ media, onChoix }: { media: Media; onChoix: () => void }) {
   const moyen = useMoyen();
   const nom = useNomTele();
-  const { phase, panne, joue, sousTitres, audio } = useEnCours(({ phase, panne, joue, sousTitres, audio }) => ({ phase, panne, joue, sousTitres, audio }));
+  const { phase, panne, joue, vitesse } = useEnCours(({ phase, panne, joue, vitesse }) => ({ phase, panne, joue, vitesse }));
   const volume = useChromecast((e) => e.volume);
   const { top, bottom } = useMarges();
   const catalogue = useCatalogue();
   const { liste } = useGroupe();
-  const [langues, setLangues] = useState(false);
+  const [reglages, setReglages] = useState(false);
   const chaine = indexer(catalogue).chaines.get(idChaine(media) ?? '');
   const direct = media.genre === 'direct';
   const zapper = (sens: 1 | -1) => {
@@ -186,10 +186,10 @@ function Telecommande({ media, onChoix }: { media: Media; onChoix: () => void })
           {moyen === 'AirPlay' && <ToucheAirPlay />}
         </View>
         {media.suivant && <BoutonVerre icone="next" nom="Épisode suivant" taille={54} tailleIcone={24} onPress={() => telecommande().suivant()} />}
-        {(audio.length > 1 || sousTitres.length > 0) && <BoutonVerre icone="captions" nom="Langue et sous-titres" taille={54} tailleIcone={24} onPress={() => setLangues(true)} />}
+        <BoutonVerre icone="gear" nom="Réglages de lecture" actif={vitesse !== 1} taille={54} tailleIcone={24} onPress={() => setReglages(true)} />
       </View>
-      <Feuille ouverte={langues} titre="Langue et sous-titres" onFermer={() => setLangues(false)}>
-        <Langues audio={audio} sousTitres={sousTitres} onAudio={(cle) => telecommande().choisirAudio(cle)} onSousTitre={(cle) => telecommande().choisirSousTitre(cle)} />
+      <Feuille ouverte={reglages} titre="Réglages de lecture" onFermer={() => setReglages(false)}>
+        <Reglages />
       </Feuille>
     </View>
   );

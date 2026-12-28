@@ -31,6 +31,9 @@ const choix = (m: Media) => m.choisie && signature(m.choisie);
 /** La même vidéo, dans la même version : rien à relancer. */
 export const memeLecture = (a: Media | undefined, b: Media): boolean => a?.cle === b.cle && choix(a) === choix(b);
 
+/** Le même film, ou deux épisodes de la même série. */
+export const memeOeuvre = (a: Media | undefined, b: Media): boolean => a?.genre === b.genre && b.genre !== 'direct' && (a.cle === b.cle || (!!b.repere && a.repere?.id === b.repere.id));
+
 export interface Piste {
   cle: string;
   nom: string;
@@ -57,9 +60,17 @@ export interface EtatLecture {
   sousTitres: Piste[];
   /** L’image est sur une télé, par AirPlay. */
   surTele: boolean;
+  /** 1 : vitesse normale. */
+  vitesse: number;
+  /** Définitions proposées par la vidéo elle-même, de la plus grande à la plus petite ; vide s’il n’y en a qu’une. */
+  images: Taille[];
+  /** Définition à ne pas dépasser ; absente : le lecteur choisit selon le réseau. */
+  imageMax?: Taille;
+  /** Définition à l’écran en ce moment. */
+  image?: Taille;
 }
 
-export const AU_REPOS: EtatLecture = { media: undefined, essai: undefined, panne: undefined, tour: 0, phase: 'repos', joue: false, position: 0, duree: 0, charge: 0, muet: false, audio: [], sousTitres: [], surTele: false };
+export const AU_REPOS: EtatLecture = { media: undefined, essai: undefined, panne: undefined, tour: 0, phase: 'repos', joue: false, position: 0, duree: 0, charge: 0, muet: false, audio: [], sousTitres: [], surTele: false, vitesse: 1, images: [], imageMax: undefined, image: undefined };
 
 export interface Pilote {
   charger: (essai: Essai, depart: number) => void;
@@ -69,6 +80,9 @@ export interface Pilote {
   audio: (cle: string) => void;
   sousTitre: (cle: string | undefined) => void;
   muet: (oui: boolean) => void;
+  /** Pendant la lecture ; à chaque chargement, le pilote relit la vitesse et la définition dans l’état. */
+  vitesse: (v: number) => void;
+  image: (max: Taille | undefined) => void;
   vider: () => void;
 }
 
@@ -77,7 +91,14 @@ export type Signal =
   | { type: 'temps'; position: number; charge: number; duree: number }
   | { type: 'joue'; oui: boolean }
   | { type: 'pistes'; audio: Piste[]; sousTitres: Piste[] }
+  | { type: 'images'; images: Taille[]; image?: Taille }
   | { type: 'tele'; oui: boolean };
+
+/** Taille d’image, en points. */
+export interface Taille {
+  largeur: number;
+  hauteur: number;
+}
 
 /** Langues choisies la dernière fois ; `textes: null` : sans sous-titres. */
 export interface Langues {
@@ -155,7 +176,7 @@ export function creerSeance(dehors: Dehors) {
     cible = undefined;
     langues.audio = langues.textes = false;
     sourd = false;
-    mettre({ essai, tour: etat.tour + 1, phase: 'chargement', panne: undefined, audio: [], sousTitres: [] });
+    mettre({ essai, tour: etat.tour + 1, phase: 'chargement', panne: undefined, audio: [], sousTitres: [], images: [], image: undefined });
     const p = dehors.pilote(essai.moteur);
     p.muet(etat.muet);
     p.charger(essai, enDirect() ? 0 : etat.position);
@@ -232,11 +253,13 @@ export function creerSeance(dehors: Dehors) {
       noter();
       arreter();
       ouverture++;
+      // La vitesse choisie vaut pour toute la série, pas pour le film d’après.
+      const vitesse = memeOeuvre(etat.media, media) ? etat.vitesse : 1;
       liste = dehors.essais(media);
       rang = reprises = 0;
       aLu = false;
       note = Date.now();
-      mettre({ ...AU_REPOS, essai: etat.essai, tour: etat.tour, surTele: etat.surTele, media, muet, joue: true, phase: 'chargement', position: media.depart ?? 0 });
+      mettre({ ...AU_REPOS, essai: etat.essai, tour: etat.tour, surTele: etat.surTele, vitesse, media, muet, joue: true, phase: 'chargement', position: media.depart ?? 0 });
       lancer();
     },
 
@@ -310,6 +333,22 @@ export function creerSeance(dehors: Dehors) {
       if (!p || p.langue) dehors.retenirLangues?.({ textes: p?.langue ?? null });
     },
 
+    choisirVitesse(vitesse: number) {
+      if (!etat.media || enDirect()) return;
+      mettre({ vitesse });
+      pilote()?.vitesse(vitesse);
+    },
+
+    choisirImage(imageMax: Taille | undefined) {
+      mettre({ imageMax });
+      pilote()?.image(imageMax);
+    },
+
+    /** La même vidéo dans une autre version, au même endroit. */
+    changerVersion(choisie: Version) {
+      if (etat.media) seance.ouvrir({ ...etat.media, choisie, depart: etat.position }, { muet: etat.muet });
+    },
+
     /** Ce que dit le pilote de la vidéo en cours. */
     signaler(s: Signal) {
       if (s.type === 'tele') return mettre({ surTele: s.oui });
@@ -328,6 +367,8 @@ export function creerSeance(dehors: Dehors) {
         case 'pistes':
           mettre({ audio: s.audio, sousTitres: s.sousTitres });
           return mettreLangues(s.audio, s.sousTitres);
+        case 'images':
+          return mettre({ images: s.images, image: s.image });
         case 'fin':
           return finir();
         case 'erreur':

@@ -17,7 +17,7 @@ const decrire = (l: MediaTracks['audio'] | MediaTracks['subtitle']): Piste[] =>
 export function VueVlc({ style, remplir }: ProprietesVideo) {
   const [Vue] = useState(charger);
   const vue = useRef<LibVlcPlayerViewRef>(null);
-  const { essai, media, muet } = useLecteur();
+  const { essai, media, muet, vitesse } = useLecteur();
   const [choix, setChoix] = useState<{ audio?: number; subtitle?: number }>({});
   const [debut] = useState(departVlc);
   const temps = useRef({ position: debut, duree: 0 });
@@ -54,6 +54,7 @@ export function VueVlc({ style, remplir }: ProprietesVideo) {
       startTime={Math.round(debut * 1000)}
       tracks={choix}
       mute={muet}
+      rate={vitesse}
       contentFit={remplir ? 'cover' : 'contain'}
       autoplay
       playInBackground={!muet}

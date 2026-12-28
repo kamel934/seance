@@ -14,7 +14,7 @@ const PERIME = 12 * 3600_000;
 /** Une liste a manqué la dernière fois : on la redemande plus vite. */
 const INCOMPLET = 10 * 60_000;
 /** À changer quand la forme du catalogue enregistré change. */
-const VERSION = 1;
+const VERSION = 2;
 
 export interface Suivi {
   phase: 'chargement' | 'pret' | 'erreur';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { date, duree, heure, jour, minutage, nombre, quand, reste } from '@/domaine/temps';
+import { date, duree, heure, jour, minutage, nombre, quand, reste, octets } from '@/domaine/temps';
 
 describe('Écrire les heures et les nombres comme en France', () => {
   it.each([
@@ -60,3 +60,5 @@ describe('Écrire les heures et les nombres comme en France', () => {
     expect(jour(new Date(2027, 0, 1, 12).getTime(), maintenant)).toBe('Vendredi 1er janvier');
   });
 });
+
+it.each([[1_430_000_000, '1,4\u00a0Go'], [23_600_000_000, '24\u00a0Go'], [320_400_000, '320\u00a0Mo'], [0, '0\u00a0Mo']])('%i octets : %s', (n, texte) => expect(octets(n)).toBe(texte));

@@ -24,9 +24,9 @@ import { Chargement } from '@/ecrans/Chargement';
 import { Guide } from '@/ecrans/Guide';
 import { indexer, useCatalogue, useToutCharge } from '@/etat/catalogue';
 import { chaineParDefaut, idChaine, mettreLeSon, regarder, sonMis, useGroupe, useGroupes } from '@/etat/direct';
+import { basculerFavorite, useFavorite } from '@/etat/favoris';
 import { programmeA, useMaintenant, useProgrammes } from '@/etat/guide';
 import { lecteur, tenir, useLecteur } from '@/etat/lecteur';
-import { usePreferences } from '@/etat/preferences';
 import { useEnCours, useMoyen, useNomTele } from '@/etat/tele';
 import { couleurs, MARGE } from '@/theme';
 
@@ -95,7 +95,7 @@ export default function Direct() {
     setFutur(undefined);
     regarder(c);
   };
-  const puces: Puce[] = [{ cle: 'categories', nom: 'Catégories', icone: 'list', onPress: () => aller.categories('direct') }, ...groupes.map((g) => ({ ...g, active: g.cle === groupe, onPress: () => choisir(g.cle) }))];
+  const puces: Puce[] = [{ cle: 'categories', nom: 'Catégories', icone: 'list', onPress: () => aller.categories('direct') }, ...(groupe === 'favoris' && liste.length > 1 ? [{ cle: 'ranger', nom: 'Ranger', icone: 'sort' as const, onPress: aller.favoris }] : []), ...groupes.map((g) => ({ ...g, active: g.cle === groupe, onPress: () => choisir(g.cle) }))];
   const hauteur = Math.round((width * 9) / 16);
   const haut = Math.max(0, top - 2);
 
@@ -120,7 +120,7 @@ export default function Direct() {
           onProgramme={(c, p) => (p.debut > maintenant ? setFutur({ chaine: c.id, debut: p.debut }) : toucher(c))}
         />
       ) : groupe === 'favoris' ? (
-        <Attente titre="Aucune chaîne favorite" detail="Touche l’étoile à côté du programme pour garder une chaîne ici." action={{ nom: 'Voir toutes les chaînes', onPress: () => choisir('toutes') }} />
+        <Attente titre="Aucune chaîne favorite" detail="Touche l’étoile à côté du programme, ou garde le doigt appuyé sur une chaîne du guide." action={{ nom: 'Voir toutes les chaînes', onPress: () => choisir('toutes') }} />
       ) : (
         <Attente titre="Aucune chaîne ici" />
       )}
@@ -202,8 +202,7 @@ function Apercu({ chaine, visible, style }: { chaine?: Chaine; visible: boolean;
 /** Le programme choisi : son titre, son heure, et l’étoile, le rappel ou les programmes à revoir. */
 function Programmation({ chaine, debut, maintenant }: { chaine: Chaine; debut?: number; maintenant: number }) {
   const programmes = useProgrammes(chaine);
-  const favorite = usePreferences((e) => e.chainesFavorites.includes(chaine.id));
-  const basculer = usePreferences((e) => e.basculerFavorite);
+  const favorite = useFavorite(chaine.id);
   const [aRevoir, setARevoir] = useState(false);
   const futur = debut ? programmes?.find((p) => p.debut === debut && p.debut > maintenant) : undefined;
   const p = futur ?? programmeA(programmes, maintenant);
@@ -231,7 +230,7 @@ function Programmation({ chaine, debut, maintenant }: { chaine: Chaine; debut?: 
                 <Icone nom="restart" taille={24} />
               </Pressable>
             )}
-            <Pressable accessibilityRole="button" accessibilityLabel="Chaîne favorite" accessibilityState={{ selected: favorite }} onPress={() => basculer(chaine.id)} style={styles.icone}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Chaîne favorite" accessibilityState={{ selected: favorite }} onPress={() => basculerFavorite(chaine)} style={styles.icone}>
               <Icone nom="star" taille={25} couleur={favorite ? couleurs.etoile : couleurs.blanc} plein={favorite} />
             </Pressable>
           </>

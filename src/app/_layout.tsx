@@ -13,6 +13,7 @@ import { aller } from '@/ecrans/aller';
 import { ouvrirCatalogues, useCatalogues } from '@/etat/catalogue';
 import { ecouterRappels } from '@/etat/rappels';
 import { useSources } from '@/etat/sources';
+import { ouvrirTmdb } from '@/etat/tmdb';
 import { couleurs } from '@/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -26,6 +27,10 @@ export default function Racine() {
   const pretes = useSources((e) => e.pretes);
   const ouvert = useCatalogues((e) => e.ouvert);
   const vide = useSources((e) => e.sources.length === 0);
+
+  useEffect(() => {
+    void ouvrirTmdb();
+  }, []);
 
   useEffect(() => {
     if (pretes) void ouvrirCatalogues(useSources.getState().sources);
@@ -55,6 +60,9 @@ export default function Racine() {
             <Stack.Screen name="serie/[id]" />
             <Stack.Screen name="categories" />
             <Stack.Screen name="sources" />
+            <Stack.Screen name="ce-soir" />
+            <Stack.Screen name="favoris" />
+            <Stack.Screen name="telechargements" />
             <Stack.Screen name="diffusion" options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: styles.transparent }} />
             <Stack.Screen name="lecteur" options={PLEIN_ECRAN} />
             <Stack.Screen name="plein-ecran" options={PLEIN_ECRAN} />

@@ -136,6 +136,12 @@ export function useProgrammes(chaine: Chaine | undefined): Programme[] | undefin
   return useGuide((e) => (chaine ? e[chaine.id] : undefined));
 }
 
+/** Tient à jour le guide de ces chaînes, à l’écran ou non. */
+export function useGuideDe(chaines: Chaine[], liste: string) {
+  const maintenant = useMaintenant();
+  useEffect(() => demanderGuide(chaines, liste), [chaines, liste, maintenant]);
+}
+
 /** Tient à jour le guide des chaînes visibles d’une liste, même quand personne n’y touche. */
 export function useGuideVisible(liste: string) {
   const vues = useRef<Chaine[]>([]);

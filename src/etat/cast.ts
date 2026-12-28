@@ -70,11 +70,12 @@ function brancher({ CastContext }: Module): Google {
       return sessions.startSession(id);
     },
     quitter: () => sessions.endCurrentSession(true),
-    charger: async (v) => client().loadMedia({ mediaInfo: video(v), autoplay: true, startTime: v.direct ? undefined : v.depart }),
+    charger: async (v) => client().loadMedia({ mediaInfo: video(v), autoplay: true, startTime: v.direct ? undefined : v.depart, ...(v.vitesse === 1 ? {} : { playbackRate: v.vitesse }) }),
     lire: async () => client().play(),
     pause: async () => client().pause(),
     aller: async (position) => client().seek({ position }),
     volume: async (v) => sessions.getCurrentCastSession()?.setVolume(v),
+    vitesse: async (v) => client().setPlaybackRate(v),
     pistes: async (cles) => client().setActiveTrackIds(cles.map(Number)),
 
     ecouter(signaler) {

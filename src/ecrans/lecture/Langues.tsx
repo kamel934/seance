@@ -42,7 +42,7 @@ export const Titre = ({ children }: { children: string }) => (
   </Texte>
 );
 
-const Seule = ({ children }: { children: string }) => (
+export const Seule = ({ children }: { children: string }) => (
   <Texte taille={15} ligne={21} couleur={couleurs.secondaire} style={styles.seule}>
     {children}
   </Texte>

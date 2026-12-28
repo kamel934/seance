@@ -20,6 +20,7 @@ import { ChoixTele } from '@/ecrans/lecture/ChoixTele';
 import { Langues, Titre } from '@/ecrans/lecture/Langues';
 import { Panneau } from '@/ecrans/lecture/Panneau';
 import { PanneLecture } from '@/ecrans/lecture/PanneLecture';
+import { Reglages } from '@/ecrans/lecture/Reglages';
 import { Suivant } from '@/ecrans/lecture/Suivant';
 import { Toucher } from '@/ecrans/lecture/Toucher';
 import { useVersTele } from '@/ecrans/lecture/useVersTele';
@@ -29,8 +30,11 @@ import { useIndex } from '@/etat/catalogue';
 import { useFicheSerie } from '@/etat/fiches';
 import { lecteur, petiteFenetre, useLecteur, useTenir } from '@/etat/lecteur';
 import { mediaEpisode, mediaFilm } from '@/etat/medias';
+import { mediaLocal, useTelechargement } from '@/etat/telechargements';
 
 type Params = { film?: string; serie?: string; saison?: string; numero?: string };
+
+const NOMS = { langues: 'Langue et sous-titres', reglages: 'Vitesse et qualité', tele: 'Regarder sur' };
 
 const fermer = () => void remettreDroit().then(aller.retour);
 
@@ -40,8 +44,8 @@ export default function Lecteur() {
   usePaysage();
   const probleme = useOuvrir(useLocalSearchParams<Params>());
   useVersTele();
-  const { media, essai, phase, panne, joue, audio, sousTitres } = useLecteur(useShallow(({ position: _p, charge: _c, duree: _d, ...e }) => e));
-  const [panneau, setPanneau] = useState<'langues' | 'tele'>();
+  const { media, essai, phase, panne, joue, audio, sousTitres, vitesse } = useLecteur(useShallow(({ position: _p, charge: _c, duree: _d, ...e }) => e));
+  const [panneau, setPanneau] = useState<'langues' | 'reglages' | 'tele'>();
   const [remplir, setRemplir] = useState(false);
   const [glisse, setGlisse] = useState<number>();
   const { top, left, right, bottom } = useMarges();
@@ -100,6 +104,7 @@ export default function Lecteur() {
             </View>
             <BoutonVerre icone="pip" nom="Image dans l’image" onPress={petiteFenetre} />
             <BoutonVerre icone="captions" nom="Langue et sous-titres" onPress={() => setPanneau('langues')} />
+            <BoutonVerre icone="gear" nom="Vitesse et qualité" actif={vitesse !== 1} onPress={() => setPanneau('reglages')} />
             <BoutonVerre icone="cast" nom="Regarder sur la télé" onPress={() => setPanneau('tele')} />
           </View>
           <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.centre, styles.milieu]}>
@@ -157,9 +162,11 @@ export default function Lecteur() {
       )}
       {fini && suivant && <Suivant suivant={suivant} onLire={enchainer} onFermer={fermer} />}
       {panneau && (
-        <Panneau nom={panneau === 'langues' ? 'Langue et sous-titres' : 'Regarder sur'} onFermer={() => setPanneau(undefined)}>
+        <Panneau nom={NOMS[panneau]} onFermer={() => setPanneau(undefined)}>
           {panneau === 'langues' ? (
             <Langues audio={audio} sousTitres={sousTitres} onAudio={lecteur.choisirAudio} onSousTitre={lecteur.choisirSousTitre} />
+          ) : panneau === 'reglages' ? (
+            <Reglages langues={false} />
           ) : (
             <>
               <Titre>Regarder sur</Titre>
@@ -213,19 +220,32 @@ function useOuvrir({ film, serie, saison, numero }: Params) {
   const fiche = useFicheSerie(s);
   const ouvert = useRef<string>(undefined);
   const enCours = useLecteur((e) => e.media?.cle);
+  const cle = film ? `film:${film}` : serie ? `serie:${serie}:${saison}:${numero}` : undefined;
+  const garde = useTelechargement(cle ?? '')?.etat === 'fini';
+  // Sans réseau, un titre gardé sur l’iPhone n’attend pas longtemps la fiche du serveur.
+  const [presse, setPresse] = useState(false);
+  useEffect(() => {
+    const minuterie = setTimeout(() => setPresse(true), 3_000);
+    return () => {
+      clearTimeout(minuterie);
+      setPresse(false);
+    };
+  }, [cle]);
+  const local = garde && (film ? !f : !s || presse || !fiche.chargement);
 
   useEffect(() => {
     let media: Media | undefined;
     if (f) media = mediaFilm(f);
     else if (s && fiche.episodes) media = mediaEpisode(s, fiche.episodes, Number(saison), Number(numero));
+    if (!media && local && cle) media = mediaLocal(cle);
     // Le catalogue peut être rafraîchi pendant la lecture, ou la vidéo déjà ouverte ailleurs : on ne recommence pas.
     if (!media || ouvert.current === media.cle) return;
     ouvert.current = media.cle;
     if (!memeLecture(useLecteur.getState().media, media)) lecteur.ouvrir(media);
-  }, [f, s, fiche.episodes, saison, numero]);
+  }, [f, s, fiche.episodes, saison, numero, local, cle]);
 
   // Une actualisation peut retirer un titre pendant qu’on le regarde : la vidéo, elle, continue.
-  if (enCours && enCours === (film ? `film:${film}` : `serie:${serie}:${saison}:${numero}`)) return undefined;
+  if (garde || (enCours && enCours === cle)) return undefined;
   if (film && !f) return { titre: 'Ce film n’est plus dans tes sources', detail: 'Le fournisseur l’a peut-être retiré ou renommé.', definitive: true };
   if (serie && !s) return { titre: 'Cette série n’est plus dans tes sources', detail: 'Le fournisseur l’a peut-être retirée ou renommée.', definitive: true };
   if (s && !fiche.chargement && !fiche.episodes?.some((e) => e.saison === Number(saison) && e.numero === Number(numero)))

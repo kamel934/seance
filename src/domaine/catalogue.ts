@@ -50,6 +50,8 @@ interface Oeuvre extends Contenu {
   note?: number;
   /** Date d’ajout par le fournisseur, en millisecondes. */
   ajout: number;
+  /** Identifiant chez TMDB, quand le fournisseur le donne. */
+  tmdb?: string;
 }
 
 export type Film = Oeuvre;
@@ -207,7 +209,6 @@ function ajouterVersion(contenu: Contenu, version: Version, categories: string[]
 class Reunion<T extends Oeuvre> {
   private readonly parCle = new Map<string, T>();
   private readonly parTmdb = new Map<string, T>();
-  private readonly tmdbDe = new Map<T, string>();
   private readonly parTitre = new Map<string, Set<T>>();
   private readonly pris = new Set<string>();
   readonly liste: T[] = [];
@@ -216,7 +217,7 @@ class Reunion<T extends Oeuvre> {
     const parFiche = tmdb ? this.parTmdb.get(tmdb) : undefined;
     if (parFiche) return parFiche;
     const meme = this.parCle.get(`${cle}|${annee ?? ''}`);
-    const autreFiche = meme && this.tmdbDe.get(meme);
+    const autreFiche = meme?.tmdb;
     return tmdb && autreFiche && autreFiche !== tmdb ? undefined : meme;
   }
 
@@ -236,8 +237,8 @@ class Reunion<T extends Oeuvre> {
     const memes = this.parTitre.get(cle);
     if (memes) memes.add(oeuvre);
     else this.parTitre.set(cle, new Set([oeuvre]));
-    if (tmdb && !this.tmdbDe.has(oeuvre)) {
-      this.tmdbDe.set(oeuvre, tmdb);
+    if (tmdb && !oeuvre.tmdb) {
+      oeuvre.tmdb = tmdb;
       this.parTmdb.set(tmdb, oeuvre);
     }
   }
@@ -368,6 +369,7 @@ function fondreOeuvre(dans: Oeuvre, depuis: Oeuvre) {
   dans.affiche ??= depuis.affiche;
   dans.note ??= depuis.note;
   dans.ajout = Math.max(dans.ajout, depuis.ajout);
+  dans.tmdb ??= depuis.tmdb;
 }
 
 function fondreSerie(dans: Serie, depuis: Serie) {

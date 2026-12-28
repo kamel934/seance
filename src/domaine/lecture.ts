@@ -16,6 +16,7 @@ export interface Essai {
 }
 
 const LUS_PAR_APPLE = new Set(['mp4', 'm4v', 'mov', 'm3u8', 'mp3', 'aac']);
+export const luParApple = (ext: string): boolean => LUS_PAR_APPLE.has(ext);
 const DOSSIER: Record<GenreVideo, string> = { direct: 'live', film: 'movie', episode: 'series' };
 
 const acces = (a: AccesXtream) => `${encodeURIComponent(a.utilisateur)}/${encodeURIComponent(a.motDePasse)}`;
@@ -156,6 +157,14 @@ export function dansLaLangue(code: string, voulue: string): boolean {
   const court = (c: string) => c.toLowerCase().split(/[-_]/)[0] ?? '';
   const nom = (c: string) => LANGUES_PISTES.find(([r]) => r.test(court(c)))?.[1];
   return court(code) === court(voulue) || (!!nom(code) && nom(code) === nom(voulue));
+}
+
+/** « 1080p » : la largeur compte, car beaucoup de films sont moins hauts que leur format. */
+export function nomDefinition({ largeur, hauteur }: { largeur: number; hauteur: number }): string {
+  const large = Math.max(largeur, (hauteur * 16) / 9);
+  if (large >= 3200) return '4K';
+  const norme = [1440, 1080, 720, 576, 480, 360].find((h) => large >= ((h * 16) / 9) * 0.9);
+  return `${norme ?? hauteur}p`;
 }
 
 export interface Panne {

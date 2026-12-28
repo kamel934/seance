@@ -40,6 +40,7 @@ function monter({ connecter = () => Promise.resolve() }: { connecter?: () => Pro
     pause: () => (journal.push('pause'), Promise.resolve()),
     aller: (t) => (journal.push(`aller ${t}`), Promise.resolve()),
     volume: (v) => (journal.push(`volume ${v}`), Promise.resolve()),
+    vitesse: (v) => (journal.push(`vitesse ${v}`), v > 2 ? Promise.reject(new Error('trop vite')) : Promise.resolve()),
     pistes: (l) => (journal.push(`pistes ${l.join('+')}`), Promise.resolve()),
   };
   const tele = creerTele({
@@ -74,7 +75,7 @@ describe('Envoyer une vidéo sur la télé', () => {
     expect(journal).toEqual(['connecter c1']);
     tele.signaler({ type: 'connecte', appareil: salon, volume: 0.4 });
     await vi.advanceTimersByTimeAsync(0);
-    expect(videos).toEqual([{ cle: 'film:veilleuse', adresse: 'http://exemple.test/movie/moi/secret/2.mp4', type: 'video/mp4', direct: false, depart: 600, titre: 'La Veilleuse', sousTitre: undefined, image: 'http://img.test/v.jpg' }]);
+    expect(videos).toEqual([{ cle: 'film:veilleuse', adresse: 'http://exemple.test/movie/moi/secret/2.mp4', type: 'video/mp4', direct: false, depart: 600, vitesse: 1, titre: 'La Veilleuse', sousTitre: undefined, image: 'http://img.test/v.jpg' }]);
     expect(etat()).toMatchObject({ connexion: 'faite', phase: 'chargement', joue: true, position: 600, volume: 0.4 });
     tele.signaler({ type: 'etat', etat: 'joue' });
     expect(etat()).toMatchObject({ phase: 'lecture', joue: true });
@@ -290,5 +291,27 @@ describe('Connexion', () => {
     tele.signaler({ type: 'temps', position: 2400, duree: 6000 });
     expect(videos).toEqual([]);
     expect(etat()).toMatchObject({ connexion: 'faite', media: { titre: 'La Veilleuse' }, phase: 'lecture', position: 2400 });
+  });
+});
+
+describe('Vitesse et version sur la télé', () => {
+  it('change la vitesse, et la redonne telle qu’elle est si la télé refuse', async () => {
+    const m = await regarder(film);
+    m.tele.choisirVitesse(1.5);
+    expect(m.etat().vitesse).toBe(1.5);
+    m.tele.choisirVitesse(3);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(m.etat().vitesse).toBe(1.5);
+  });
+
+  it('une autre version repart au même endroit, à la même vitesse', async () => {
+    const m = await regarder(film);
+    m.tele.choisirVitesse(1.25);
+    m.tele.aller(900);
+    const mp4 = film.versions[1];
+    if (mp4) m.tele.changerVersion(mp4);
+    expect(m.videos.at(-1)).toMatchObject({ depart: 900, vitesse: 1.25 });
+    expect(m.videos.at(-1)?.adresse).toMatch(/2\.mp4$/);
   });
 });

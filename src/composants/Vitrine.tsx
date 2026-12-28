@@ -64,7 +64,7 @@ function useFicheUne(une: Une): FicheComplete {
   return une.genre === 'film' ? film : serie;
 }
 
-const fondDe = (oeuvre: Film | Serie, fiche: FicheComplete) => ('fond' in oeuvre ? oeuvre.fond : undefined) ?? fiche.fond;
+const fondDe = (oeuvre: Film | Serie, fiche: FicheComplete) => (fiche.tmdb && fiche.fond) || (('fond' in oeuvre ? oeuvre.fond : undefined) ?? fiche.fond);
 
 function Planche({ une, visible, hauteur }: { une: Une; visible: boolean; hauteur: number }) {
   const { width } = useWindowDimensions();

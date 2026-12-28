@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { aLaTaille, teinte } from '@/domaine/images';
 import { Appui } from './Appui';
 import { Barre } from './Barre';
+import { Pastille } from './Pastille';
 import { Texte } from './Texte';
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   annee?: number;
   image?: string;
   largeur: number;
+  /** Posée sur l’image : « S2 É5 ». */
+  pastille?: string;
   /** Part déjà vue, de 0 à 1. */
   vu?: number;
   onPress?: () => void;
@@ -19,12 +22,17 @@ interface Props {
 }
 
 /** Affiche au format 2:3. Sans image, le titre est écrit sur un fond de couleur. */
-export function Affiche({ titre, annee, image, largeur, vu = 0, onPress, onLongPress }: Props) {
+export function Affiche({ titre, annee, image, largeur, pastille, vu = 0, onPress, onLongPress }: Props) {
   const hauteur = Math.round(largeur * 1.5);
   const cadre = { width: largeur, height: hauteur };
   return (
-    <Appui nom={annee ? `${titre}, ${annee}` : titre} onPress={onPress} onLongPress={onLongPress} style={[styles.cadre, cadre]}>
+    <Appui nom={[titre, annee, pastille].filter(Boolean).join(', ')} onPress={onPress} onLongPress={onLongPress} style={[styles.cadre, cadre]}>
       <ImageAffiche titre={titre} annee={annee} image={image} largeur={largeur} />
+      {pastille && (
+        <View style={styles.pastille}>
+          <Pastille nom={pastille} />
+        </View>
+      )}
       {vu > 0 && (
         <LinearGradient colors={['transparent', 'rgba(0,0,0,.66)']} style={styles.bas}>
           <Barre part={vu} />
@@ -60,6 +68,7 @@ export function ImageAffiche({ titre, annee, image, largeur }: Pick<Props, 'titr
 }
 
 const styles = StyleSheet.create({
+  pastille: { position: 'absolute', left: 7, right: 7, top: 7 },
   cadre: { borderRadius: 10, overflow: 'hidden' },
   bas: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 40, justifyContent: 'flex-end', paddingHorizontal: 10, paddingBottom: 9 },
   sans: { paddingVertical: 13, paddingHorizontal: 11, justifyContent: 'space-between' },

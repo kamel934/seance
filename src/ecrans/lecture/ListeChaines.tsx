@@ -4,9 +4,11 @@ import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle
 import { Barre } from '@/composants/Barre';
 import { Logo } from '@/composants/Cartes';
 import { Fondu } from '@/composants/Fondu';
+import { Icone } from '@/composants/Icone';
 import { Texte } from '@/composants/Texte';
 import type { Chaine } from '@/domaine/catalogue';
 import { useGroupe, useGroupes } from '@/etat/direct';
+import { basculerFavorite, useFavorite } from '@/etat/favoris';
 import { programmeA, useGuide, useGuideVisible, useMaintenant } from '@/etat/guide';
 import { couleurs } from '@/theme';
 
@@ -75,9 +77,10 @@ const Rang = memo(function Rang({ chaine, active, maintenant, onChaine }: { chai
     useGuide((e) => e[chaine.id]),
     maintenant,
   );
+  const favorite = useFavorite(chaine.id);
   const couleur = active ? couleurs.fond : couleurs.blanc;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={p ? `${chaine.nom}, ${p.titre}` : chaine.nom} onPress={() => onChaine(chaine)} style={[styles.rang, active && styles.active]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={p ? `${chaine.nom}, ${p.titre}` : chaine.nom} accessibilityHint="Appui long : ajouter aux favoris ou en retirer" onPress={() => onChaine(chaine)} onLongPress={() => basculerFavorite(chaine)} style={[styles.rang, active && styles.active]}>
       <Texte taille={15} gras={500} couleur={active ? 'rgba(20,22,27,.78)' : 'rgba(255,255,255,.78)'} uneLigne maxFontSizeMultiplier={1} style={styles.numero}>
         {chaine.numero}
       </Texte>
@@ -90,6 +93,7 @@ const Rang = memo(function Rang({ chaine, active, maintenant, onChaine }: { chai
         </Texte>
         {p && <Barre part={(maintenant - p.debut) / (p.fin - p.debut)} fond={active ? 'rgba(20,22,27,.2)' : 'rgba(255,255,255,.26)'} couleur={couleur} />}
       </View>
+      {favorite && <Icone nom="star" taille={16} plein couleur={active ? couleurs.fond : couleurs.etoile} />}
     </Pressable>
   );
 });

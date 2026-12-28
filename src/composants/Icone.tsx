@@ -17,6 +17,8 @@ const DESSINS = {
   left: (c) => <Path d="M14.8 5 7.8 12l7 7" />,
   right: (c) => <Path d="M9.2 5l7 7-7 7" />,
   down: (c) => <Path d="M5 9.2l7 7 7-7" />,
+  download: (c) => <Path d="M12 4v11M7.2 10.6 12 15.4l4.8-4.8M4.8 19.6h14.4" />,
+  up: (c) => <Path d="M5 14.8l7-7 7 7" />,
   home: (c) => <><Path d="M4 11.2 12 4.4l8 6.8V19a1.2 1.2 0 0 1-1.2 1.2H5.2A1.2 1.2 0 0 1 4 19z" /><Path d="M9.6 20v-5.6h4.8V20" /></>,
   tv: (c) => <><Rect x="3" y="6.6" width="18" height="12.6" rx="2.4" /><Path d="M8.4 3 12 6.4 15.6 3" /></>,
   film: (c) => <><Rect x="3.4" y="4.4" width="17.2" height="15.2" rx="2.4" /><Path d="M8 4.6v14.8M16 4.6v14.8M3.6 9.4H8M3.6 14.6H8M16 9.4h4.4M16 14.6h4.4" /></>,

@@ -13,13 +13,15 @@ import { Texte } from '@/composants/Texte';
 import { BoutonVerre } from '@/composants/Verre';
 import type { Catalogue } from '@/domaine/catalogue';
 import type { Source } from '@/domaine/source';
-import { date, nombre } from '@/domaine/temps';
+import { date, nombre, octets } from '@/domaine/temps';
 import { aller } from '@/ecrans/aller';
 import { direAvancee } from '@/ecrans/Chargement';
 import { FormulaireSource } from '@/ecrans/FormulaireSource';
+import { ReglageTmdb } from '@/ecrans/ReglageTmdb';
 import { actualiser, oublierCatalogue, useCatalogues, useLangues, type Suivi } from '@/etat/catalogue';
 import { usePreferences } from '@/etat/preferences';
 import { GENRES_SOURCE, useSources } from '@/etat/sources';
+import { useTelechargements } from '@/etat/telechargements';
 import { couleurs, MARGE } from '@/theme';
 
 const ICONES: Record<Source['acces']['genre'], NomIcone> = { xtream: 'server', m3u: 'link', fichier: 'file' };
@@ -33,6 +35,7 @@ export default function Reglages() {
   const sources = useSources((e) => e.sources);
   const { suivi, parSource } = useCatalogues();
   const { adultes } = usePreferences();
+  const gardes = useTelechargements((e) => e.liste);
   const { proposees, choisies } = useLangues();
   const [feuille, setFeuille] = useState<'langues'>();
   const [ouverte, setOuverte] = useState<string>();
@@ -67,6 +70,18 @@ export default function Reglages() {
         </View>
 
         <View style={styles.section}>
+          <Titre titre="Hors connexion" />
+        </View>
+        <View style={styles.carte}>
+          <Reglage nom="Téléchargements" onPress={aller.telechargements} premier>
+            <Texte couleur={couleurs.secondaire} uneLigne style={styles.valeur}>
+              {gardes.length ? octets(gardes.reduce((n, t) => n + t.recu, 0)) : 'Aucun'}
+            </Texte>
+            <Icone nom="right" taille={18} trait={2.2} couleur={couleurs.discret} />
+          </Reglage>
+        </View>
+
+        <View style={styles.section}>
           <Titre titre="Affichage" />
         </View>
         <View style={styles.carte}>
@@ -81,6 +96,13 @@ export default function Reglages() {
           <Reglage nom="Contenu pour adultes" premier={proposees.length < 2}>
             <Switch value={adultes} onValueChange={(v) => void usePreferences.setState({ adultes: v })} trackColor={{ true: '#34c759', false: 'rgba(255,255,255,.2)' }} thumbColor={couleurs.blanc} accessibilityLabel="Contenu pour adultes" />
           </Reglage>
+        </View>
+
+        <View style={styles.section}>
+          <Titre titre="Fiches détaillées" />
+        </View>
+        <View style={styles.marges}>
+          <ReglageTmdb />
         </View>
 
         <View style={styles.section} onLayout={(e) => (formulaire.current = e.nativeEvent.layout.y)}>

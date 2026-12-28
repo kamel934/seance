@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { comparerVersions, type EpisodeListe, type Film, type Serie, type Version } from '@/domaine/catalogue';
 import type { AccesXtream } from '@/domaine/source';
+import { completerFiche, type FicheTmdb } from '@/domaine/tmdb';
 import { ficheFilm, ficheSerie, type Fiche } from '@/domaine/xtream';
 import { useSources } from './sources';
+import { useFicheTmdb, useTmdb } from './tmdb';
 
 export interface Episode {
   saison: number;
@@ -15,7 +17,7 @@ export interface Episode {
   versions: Version[];
 }
 
-export interface FicheComplete extends Fiche {
+export interface FicheComplete extends Fiche, Partial<Pick<FicheTmdb, 'tmdb' | 'acteurs' | 'saga'>> {
   chargement: boolean;
   /** Le serveur n’a pas répondu : la fiche sera redemandée à la prochaine ouverture. */
   panne?: boolean;
@@ -118,7 +120,10 @@ export function recommencer(s: Serie) {
 }
 
 /** Fiche déjà lue pendant cette visite, sans la demander. */
-export const ficheConnue = (cle: string): FicheComplete | undefined => useFiches.getState()[cle];
+export function ficheConnue(cle: string): FicheComplete | undefined {
+  const fiche = useFiches.getState()[cle];
+  return fiche && completerFiche(fiche, useTmdb.getState().fiches[cle] ?? undefined);
+}
 
 const ATTENTE: FicheComplete = { chargement: true };
 
@@ -131,7 +136,8 @@ export function useFicheFilm(f: Film | undefined): FicheComplete {
       void chargerFicheFilm(f).finally(() => demandees.delete(cle));
     }
   }, [f, cle]);
-  return fiche ?? ATTENTE;
+  const tmdb = useFicheTmdb('film', f);
+  return useMemo(() => completerFiche(fiche ?? ATTENTE, tmdb), [fiche, tmdb]);
 }
 
 export function useFicheSerie(s: Serie | undefined): FicheComplete {
@@ -140,5 +146,6 @@ export function useFicheSerie(s: Serie | undefined): FicheComplete {
   useEffect(() => {
     if (s && cle && enRoute.get(cle) !== s) void chargerFicheSerie(s);
   }, [s, cle]);
-  return fiche ?? ATTENTE;
+  const tmdb = useFicheTmdb('serie', s);
+  return useMemo(() => completerFiche(fiche ?? ATTENTE, tmdb), [fiche, tmdb]);
 }

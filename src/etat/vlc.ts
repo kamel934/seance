@@ -21,7 +21,7 @@ export function brancherVlc(commandes: Commandes): () => void {
 export const departVlc = () => depart;
 export const petiteFenetreVlc = () => vue?.petiteFenetre();
 
-/** L’adresse et le son viennent de l’état de la lecture : la vue se recharge toute seule. */
+/** L’adresse, le son et la vitesse viennent de l’état de la lecture : la vue se recharge toute seule. */
 export const piloteVlc: Pilote = {
   charger: (_essai, d) => void (depart = d),
   lire: () => vue?.lire(),
@@ -30,5 +30,7 @@ export const piloteVlc: Pilote = {
   audio: (cle) => vue?.audio(cle),
   sousTitre: (cle) => vue?.sousTitre(cle),
   muet: () => undefined,
+  vitesse: () => undefined,
+  image: () => undefined,
   vider: () => undefined,
 };

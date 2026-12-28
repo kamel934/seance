@@ -12,10 +12,14 @@ function ranger(chaines: readonly Chaine[]): Chaine[] {
   return l;
 }
 
+/** Les favorites gardent l’ordre choisi, les autres groupes celui du fournisseur. */
 export function chainesDuGroupe(chaines: readonly Chaine[], groupe: Groupe, favorites: readonly string[]): Chaine[] {
   const rangees = ranger(chaines);
   if (groupe === 'toutes') return rangees;
-  if (groupe === 'favoris') return rangees.filter((c) => favorites.includes(c.id));
+  if (groupe === 'favoris') {
+    const rang = new Map(favorites.map((id, i) => [id, i]));
+    return rangees.filter((c) => rang.has(c.id)).sort((a, b) => (rang.get(a.id) ?? 0) - (rang.get(b.id) ?? 0));
+  }
   return rangees.filter((c) => c.categories.includes(groupe));
 }
 

@@ -21,6 +21,9 @@ export const aller = {
   sources: () => router.push('/sources'),
   /** Choix de la télé, puis lecture du titre indiqué. */
   televiser: (quoi?: Cible) => router.push({ pathname: '/diffusion', params: { ...quoi } }),
+  ceSoir: () => router.push('/ce-soir'),
+  telechargements: () => router.push('/telechargements'),
+  favoris: () => router.push('/favoris'),
   /** Ce qui est déjà ouvert, en grand. */
   lecteur: () => router.push('/lecteur'),
 };

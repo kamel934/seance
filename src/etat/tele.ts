@@ -18,7 +18,7 @@ export const useChromecast = create<EtatTele>()(() => SANS_TELE);
 /** Faux dans Expo Go, où le module de Google n’existe pas. */
 export const AVEC_CHROMECAST = !!google;
 const absent = () => Promise.reject(new Error('pas de module Chromecast'));
-const ABSENT: Lien = { connecter: absent, quitter: absent, charger: absent, lire: absent, pause: absent, aller: absent, volume: absent, pistes: absent };
+const ABSENT: Lien = { connecter: absent, quitter: absent, charger: absent, lire: absent, pause: absent, aller: absent, volume: absent, pistes: absent, vitesse: absent };
 const lien = google ?? ABSENT;
 
 export const chromecast = creerTele({

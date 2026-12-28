@@ -20,12 +20,14 @@ import { Titre } from '@/ecrans/lecture/Langues';
 import { ListeChaines } from '@/ecrans/lecture/ListeChaines';
 import { Panneau } from '@/ecrans/lecture/Panneau';
 import { PanneLecture } from '@/ecrans/lecture/PanneLecture';
+import { Reglages } from '@/ecrans/lecture/Reglages';
 import { Toucher } from '@/ecrans/lecture/Toucher';
 import { useVersTele } from '@/ecrans/lecture/useVersTele';
 import { useCommandes } from '@/ecrans/lecture/useCommandes';
 import { remettreDroit, usePaysage } from '@/ecrans/lecture/usePaysage';
 import { indexer, useCatalogue } from '@/etat/catalogue';
 import { chaineParDefaut, idChaine, mettreLeSon, regarder, useGroupe } from '@/etat/direct';
+import { basculerFavorite, useFavorite } from '@/etat/favoris';
 import { programmeA, useMaintenant, useProgrammes } from '@/etat/guide';
 import { lecteur, useLecteur, useTenir } from '@/etat/lecteur';
 import { couleurs } from '@/theme';
@@ -43,9 +45,9 @@ export default function PleinEcran() {
   const chaine = indexer(catalogue).chaines.get(idChaine(media) ?? '');
   const { width, height } = useWindowDimensions();
   const { top, left, right, bottom } = useMarges();
-  const [panneau, setPanneau] = useState(false);
+  const [panneau, setPanneau] = useState<'reglages' | 'tele'>();
   const [remplir, setRemplir] = useState(false);
-  const { visibles, toucher, basculer } = useCommandes(!joue || panneau);
+  const { visibles, toucher, basculer } = useCommandes(!joue || !!panneau);
 
   // En plein écran, on veut le son ; et une chaîne, même si l’on arrive ici directement.
   const absente = !idChaine(media);
@@ -99,7 +101,9 @@ export default function PleinEcran() {
           <Animated.View pointerEvents="box-none" entering={FadeIn.duration(180)} exiting={FadeOut.duration(220)} style={[styles.pose, styles.tete, { right: bords.right, top: haut }]}>
             <BoutonVerre icone="guide" nom="Voir le guide TV" onPress={() => void remettreDroit().then(() => (chaine ? aller.chaine(chaine.id) : aller.retour()))} />
             <BoutonVerre icone={muet ? 'mute' : 'audio'} nom={muet ? 'Mettre le son' : 'Couper le son'} selectionne={muet} onPress={() => mettreLeSon(muet)} />
-            <BoutonVerre icone="cast" nom="Regarder sur la télé" onPress={() => setPanneau(true)} />
+            {chaine && <EtoileChaine chaine={chaine} />}
+            <BoutonVerre icone="gear" nom="Qualité, langue et sous-titres" onPress={() => setPanneau('reglages')} />
+            <BoutonVerre icone="cast" nom="Regarder sur la télé" onPress={() => setPanneau('tele')} />
             <BoutonVerre icone="close" nom="Fermer le lecteur" tailleIcone={21} trait={2.3} onPress={fermer} />
           </Animated.View>
           {chaine && (
@@ -120,13 +124,24 @@ export default function PleinEcran() {
         </View>
       )}
       {panneau && (
-        <Panneau nom="Regarder sur" onFermer={() => setPanneau(false)}>
-          <Titre>Regarder sur</Titre>
-          <ChoixTele cible={media} onIphone={() => setPanneau(false)} />
+        <Panneau nom={panneau === 'tele' ? 'Regarder sur' : 'Qualité, langue et sous-titres'} onFermer={() => setPanneau(undefined)}>
+          {panneau === 'tele' ? (
+            <>
+              <Titre>Regarder sur</Titre>
+              <ChoixTele cible={media} onIphone={() => setPanneau(undefined)} />
+            </>
+          ) : (
+            <Reglages />
+          )}
         </Panneau>
       )}
     </View>
   );
+}
+
+function EtoileChaine({ chaine }: { chaine: Chaine }) {
+  const favorite = useFavorite(chaine.id);
+  return <BoutonVerre icone="star" nom="Chaîne favorite" plein={favorite} couleur={favorite ? couleurs.etoile : undefined} selectionne={favorite} onPress={() => basculerFavorite(chaine)} />;
 }
 
 /** Programme en cours, son avancement, et le suivant. */

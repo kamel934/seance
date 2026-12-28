@@ -20,6 +20,7 @@ import { chercher, chercherProgrammes, type ProgrammeTrouve } from '@/domaine/re
 import { heure, nombre, quand } from '@/domaine/temps';
 import { aller } from '@/ecrans/aller';
 import { categoriesDe, useCatalogue } from '@/etat/catalogue';
+import { basculerFavorite, useFavorite } from '@/etat/favoris';
 import { programmeA, useGuide, useMaintenant, useProgrammes } from '@/etat/guide';
 import { usePreferences } from '@/etat/preferences';
 import { couleurs, MARGE } from '@/theme';
@@ -187,25 +188,28 @@ function Trio({ rang, ouvrir }: { rang: Extract<Rang, { type: 'affiches' }>; ouv
 }
 
 function LigneChaine({ chaine, onPress }: { chaine: Chaine; onPress: () => void }) {
+  const favorite = useFavorite(chaine.id);
   const maintenant = useMaintenant();
   const p = programmeA(useProgrammes(chaine), maintenant);
   return (
-    <Appui nom={p ? `${chaine.nom} : ${p.titre}` : chaine.nom} onPress={onPress} style={styles.chaine}>
-      <View style={styles.logo}>
-        <Logo chaine={chaine} largeur={74} hauteur={40} />
-      </View>
-      <View style={styles.souple}>
-        <Texte ligne={22} gras={600} uneLigne>
-          {chaine.nom}
-        </Texte>
-        <Texte taille={15} ligne={20} couleur={couleurs.secondaire} uneLigne>
-          {p ? `${p.titre}, jusqu’à ${heure(p.fin)}` : 'En direct'}
-        </Texte>
-      </View>
-      <View style={styles.lire}>
-        <Icone nom="play" taille={17} />
-      </View>
-    </Appui>
+    <View style={styles.rangChaine}>
+      <Appui nom={p ? `${chaine.nom} : ${p.titre}` : chaine.nom} onPress={onPress} style={styles.chaine}>
+        <View style={styles.logo}>
+          <Logo chaine={chaine} largeur={74} hauteur={40} />
+        </View>
+        <View style={styles.souple}>
+          <Texte ligne={22} gras={600} uneLigne>
+            {chaine.nom}
+          </Texte>
+          <Texte taille={15} ligne={20} couleur={couleurs.secondaire} uneLigne>
+            {p ? `${p.titre}, jusqu’à ${heure(p.fin)}` : 'En direct'}
+          </Texte>
+        </View>
+      </Appui>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Chaîne favorite, ${chaine.nom}`} accessibilityState={{ selected: favorite }} onPress={() => basculerFavorite(chaine)} style={styles.etoile}>
+        <Icone nom="star" taille={24} plein={favorite} couleur={favorite ? couleurs.etoile : couleurs.blanc} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -246,7 +250,9 @@ const styles = StyleSheet.create({
   recente: { marginHorizontal: MARGE, height: 50, flexDirection: 'row', alignItems: 'center', gap: 12 },
   tuiles: { marginHorizontal: MARGE, marginBottom: 12, flexDirection: 'row', gap: 12 },
   souple: { flex: 1 },
-  chaine: { marginHorizontal: MARGE, height: 68, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  rangChaine: { marginLeft: MARGE, marginRight: 14, height: 68, flexDirection: 'row', alignItems: 'center' },
+  etoile: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  chaine: { flex: 1, height: 68, flexDirection: 'row', alignItems: 'center', gap: 14 },
   logo: { width: 94, height: 56, borderRadius: 10, backgroundColor: 'rgba(255,255,255,.12)', alignItems: 'center', justifyContent: 'center' },
   lire: { width: 40, height: 40, borderRadius: 20, backgroundColor: couleurs.surface, alignItems: 'center', justifyContent: 'center' },
   trio: { marginHorizontal: MARGE, marginBottom: ECART, flexDirection: 'row', gap: ECART },

@@ -7,7 +7,7 @@ const chaines = [ch('trois', 3, ['infos']), ch('une', 1, ['infos', 'sport']), ch
 
 describe('Choisir les chaînes d’un groupe', () => {
   it('les favorites, dans l’ordre des numéros', () => {
-    expect(chainesDuGroupe(chaines, 'favoris', ['trois', 'une', 'disparue']).map((c) => c.id)).toEqual(['une', 'trois']);
+    expect(chainesDuGroupe(chaines, 'favoris', ['trois', 'une', 'disparue']).map((c) => c.id)).toEqual(['trois', 'une']);
   });
   it('toutes, ou celles d’une catégorie', () => {
     expect(chainesDuGroupe(chaines, 'toutes', []).map((c) => c.id)).toEqual(['une', 'deux', 'trois']);

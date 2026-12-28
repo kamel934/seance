@@ -4,16 +4,17 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 import { essais, nomLangue, type Essai } from '@/domaine/lecture';
-import { AU_REPOS, creerSeance, type EtatLecture, type Media, type Pilote, type Piste } from '@/domaine/seance';
+import { AU_REPOS, creerSeance, type EtatLecture, type Media, type Pilote, type Piste, type Taille } from '@/domaine/seance';
 import { usePreferences } from './preferences';
 import { useSources } from './sources';
+import { essaisLocaux } from './telechargements';
 import { AVEC_VLC, petiteFenetreVlc, piloteVlc } from './vlc';
 
 export const useLecteur = create<EtatLecture>()(() => AU_REPOS);
 
 function essaisDe(m: Media): Essai[] {
   const vlc = AVEC_VLC && !m.airplay && !useLecteur.getState().surTele;
-  if (!m.adresse) return m.genre === 'rejeu' ? [] : essais(m.genre, m.versions, useSources.getState().sources, vlc, m.choisie);
+  if (!m.adresse) return m.genre === 'rejeu' ? [] : [...essaisLocaux(m, vlc), ...essais(m.genre, m.versions, useSources.getState().sources, vlc, m.choisie)];
   const version = m.versions[0] ?? { source: '' };
   const apple: Essai = { adresse: m.adresse, moteur: 'apple', hls: true, version };
   return vlc ? [apple, { adresse: m.adresse.replace(/\.m3u8$/, '.ts'), moteur: 'vlc', hls: false, version }] : [apple];
@@ -57,6 +58,12 @@ let vue: VideoView | null = null;
 const meme = (a: AudioTrack | SubtitleTrack, b: AudioTrack | SubtitleTrack | null) => !!b && a.id === b.id && a.language === b.language && a.label === b.label;
 const decrire = (l: (AudioTrack | SubtitleTrack)[], active: AudioTrack | SubtitleTrack | null): Piste[] => l.map((t, i) => ({ cle: String(i), nom: nomLangue(t.language ?? '', t.name ?? t.label ?? '', i + 1), langue: t.language ?? '', active: meme(t, active) }));
 
+/** Une vidéo en qualité variable annonce la même définition à plusieurs débits. */
+function definitions(p: VideoPlayer): Taille[] {
+  const tailles = new Map(p.availableVideoTracks.filter((t) => t.size.width > 0).map((t) => [t.size.height, { largeur: t.size.width, hauteur: t.size.height }]));
+  return tailles.size > 1 ? [...tailles.values()].sort((a, b) => b.hauteur - a.hauteur) : [];
+}
+
 export function lecteurApple(): VideoPlayer {
   if (apple) return apple;
   const p = (apple = createVideoPlayer(null));
@@ -97,9 +104,24 @@ export function lecteurApple(): VideoPlayer {
   });
   p.addListener('availableAudioTracksChange', pistes);
   p.addListener('availableSubtitleTracksChange', pistes);
+  const images = () => {
+    const taille = p.videoTrack?.size;
+    if (branche) lecteur.signaler({ type: 'images', images: definitions(p), image: taille?.width ? { largeur: taille.width, hauteur: taille.height } : undefined });
+  };
+  p.addListener('sourceLoad', images);
+  p.addListener('videoTrackChange', images);
   p.addListener('audioTrackChange', pistes);
   p.addListener('subtitleTrackChange', pistes);
   return p;
+}
+
+/** Vitesse et définition voulues. Les changer relance parfois la lecture : on ne touche qu’à ce qui diffère. */
+function accorder(p: VideoPlayer) {
+  const { vitesse, imageMax, joue } = useLecteur.getState();
+  if ((p.maxResolution?.height ?? 0) !== (imageMax?.hauteur ?? 0)) p.maxResolution = imageMax ? { width: imageMax.largeur, height: imageMax.hauteur } : null;
+  if (p.playbackRate === vitesse) return;
+  p.playbackRate = vitesse;
+  if (!joue) p.pause();
 }
 
 /** La vidéo est prête : on se place où il faut, puis on lance. */
@@ -107,6 +129,7 @@ function commencer() {
   const p = lecteurApple();
   if (depart) p.currentTime = depart;
   depart = 0;
+  accorder(p);
   if (useLecteur.getState().joue) p.play();
   lecteur.signaler({ type: 'pret' });
 }
@@ -124,6 +147,7 @@ const piloteApple: Pilote = {
     p.replaceAsync(source).then(
       () => {
         if (celle !== demande) return;
+        accorder(p);
         if (useLecteur.getState().joue) p.play();
         // Si le changement de vidéo n’a pas été annoncé, on n’attend pas plus longtemps.
         setTimeout(() => {
@@ -148,6 +172,8 @@ const piloteApple: Pilote = {
   audio: (cle) => void (lecteurApple().audioTrack = lecteurApple().availableAudioTracks[Number(cle)] ?? null),
   sousTitre: (cle) => void (lecteurApple().subtitleTrack = cle === undefined ? null : (lecteurApple().availableSubtitleTracks[Number(cle)] ?? null)),
   muet: (oui) => void (lecteurApple().muted = oui),
+  vitesse: () => accorder(lecteurApple()),
+  image: () => accorder(lecteurApple()),
   vider() {
     demande++;
     branche = false;
