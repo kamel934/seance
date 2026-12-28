@@ -124,6 +124,12 @@ public struct Categorie: Codable, Hashable, Sendable, Identifiable {
     public var nombre = 0
     /// Nombre de listes du fournisseur réunies ici (« Action HD », « ACTION 4K »…).
     public var reunies = 1
+    /// Le rayon où elle se trouve, son préfixe et son nom : voir `Rayon`.
+    public var rayon = ""
+    public var prefixe: String?
+    public var nomRayon = ""
+    /// Son nom dans son rayon : « Cinema » pour « EU | FRANCE CINEMA ».
+    public var court = ""
 }
 
 public struct Catalogue: Codable, Sendable {
@@ -201,18 +207,26 @@ private struct Rangement {
     /// Clé brute du fournisseur → catégorie nettoyée.
     var parCle: [String: (id: String, lue: CategorieLue)] = [:]
     var liste: [Categorie] = []
+    /// Rayon des catégories subdivisées : deux « Sport 1 » de pays différents ne sont pas la même chaîne.
+    var zones: [String: String] = [:]
 
     init(_ brut: Brut) {
         var places: [String: Int] = [:]
-        for c in brut.categories {
-            let lue = lireNomCategorie(c.nom)
-            let id = "\(c.genre.rawValue):\(lue.cle)"
-            if let i = places[id] { liste[i].reunies += 1 }
-            else {
-                places[id] = liste.count
-                liste.append(Categorie(id: id, genre: c.genre, nom: lue.nom, pays: lue.etiquettes.pays, adulte: lue.adulte))
+        for genre in Genre.allCases {
+            let siennes = brut.categories.filter { $0.genre == genre }
+            for (c, place) in zip(siennes, situerCategories(siennes.map(\.nom))) {
+                let lue = lireNomCategorie(c.nom)
+                let court = lireNomCategorie(place.court, pays: false)
+                let complet = place.court == place.complet ? court : lireNomCategorie(place.complet, pays: false)
+                let id = "\(genre.rawValue):\(place.rayon):\(court.cle)"
+                if let i = places[id] { liste[i].reunies += 1 }
+                else {
+                    places[id] = liste.count
+                    liste.append(Categorie(id: id, genre: genre, nom: complet.nom, pays: lue.etiquettes.pays, adulte: lue.adulte, rayon: place.rayon, prefixe: place.prefixe, nomRayon: place.nomRayon, court: court.nom))
+                }
+                parCle["\(genre.rawValue):\(c.cle)"] = (id, lue)
+                if !place.nomRayon.isEmpty { zones[id] = place.rayon }
             }
-            parCle["\(c.genre.rawValue):\(c.cle)"] = (id, lue)
         }
     }
 
@@ -261,8 +275,7 @@ private struct Reunion {
         return i
     }
 
-    mutating func ranger(_ b: OeuvreBrute, _ source: String, _ genre: Genre, _ rangement: Rangement) {
-        let lu = lireTitre(b.nom)
+    mutating func ranger(_ b: OeuvreBrute, _ lu: TitreLu, _ source: String, _ genre: Genre, _ rangement: Rangement) {
         let annee = lu.annee ?? b.annee
         let (ids, adulte, indices) = rangement.situer(genre, b.categories)
         let i: Int
@@ -318,15 +331,15 @@ func construireCatalogue(_ brut: Brut, source: String, date: Date = Date()) thro
     var c = Catalogue()
 
     var places: [String: Int] = [:]
-    for (n, b) in brut.chaines.enumerated() {
+    let lues = enParallele(brut.chaines.map(\.nom)) { lireNomChaine($0) }
+    for (n, (b, lue)) in zip(brut.chaines, lues).enumerated() {
         if n % 500 == 0 { try Task.checkCancellation() }
-        let lue = lireNomChaine(b.nom)
         if lue.separateur { continue }
         let (ids, adulte, indices) = rangement.situer(.direct, b.categories)
         var e = lue.etiquettes
         e.qualite = e.qualite ?? indices.qualite
         e.pays = e.pays ?? indices.pays
-        let id = cleChaine(lue.nom, e.pays)
+        let id = cleChaine(lue.nom, e.pays ?? ids.lazy.compactMap { rangement.zones[$0] }.first)
         let i = places[id] ?? c.chaines.count
         if places[id] == nil {
             places[id] = i
@@ -340,9 +353,10 @@ func construireCatalogue(_ brut: Brut, source: String, date: Date = Date()) thro
 
     func reunir(_ brutes: [OeuvreBrute], _ genre: Genre) throws -> [Oeuvre] {
         var r = Reunion()
-        for (n, b) in brutes.enumerated() {
+        let lus = enParallele(brutes.map(\.nom)) { lireTitre($0) }
+        for (n, (b, lu)) in zip(brutes, lus).enumerated() {
             if n % 500 == 0 { try Task.checkCancellation() }
-            r.ranger(b, source, genre, rangement)
+            r.ranger(b, lu, source, genre, rangement)
         }
         return r.rapprocherSansAnnee()
     }
@@ -433,47 +447,6 @@ public func fusionner(_ catalogues: [Catalogue]) -> Catalogue {
     c.series = reunir(catalogues.map(\.series)) { $0.fondre($1) }
     c.date = catalogues.map(\.date).min() ?? .distantPast
     return finir(c)
-}
-
-// MARK: - Ce que l’utilisateur choisit de voir
-
-public struct LangueProposee: Identifiable, Sendable, Equatable {
-    public var id: String
-    public var nom: String
-    public var nombre: Int
-}
-
-extension Catalogue {
-    /// Langues et pays présents, du plus fourni au moins fourni.
-    public var langues: [LangueProposee] {
-        var ordre: [String] = []
-        var nombres: [String: Int] = [:]
-        for k in categories where !k.adulte {
-            guard let p = k.pays else { continue }
-            if nombres[p] == nil { ordre.append(p) }
-            nombres[p, default: 0] += k.nombre
-        }
-        return trierStable(ordre.map { LangueProposee(id: $0, nom: nomPays($0), nombre: nombres[$0] ?? 0) }) { $0.nombre > $1.nombre }
-    }
-
-    /// Ne garde que les langues choisies. Ce dont on ignore la langue reste visible : rien ne disparaît sans raison.
-    public func filtre(pays: [String], adultes: Bool) -> Catalogue {
-        // Un choix fait pour une autre source, sans rien qui y réponde ici, masquerait tout.
-        let connus = pays.contains { p in categories.contains { $0.pays == p && !$0.adulte } }
-        if !connus && adultes { return self }
-        let choisis = connus ? Set(pays) : []
-        func voulu(_ p: String?) -> Bool { choisis.isEmpty || p.map(choisis.contains) ?? true }
-        var c = self
-        c.categories = categories.filter { (adultes || !$0.adulte) && voulu($0.pays) }
-        let visibles = Set(c.categories.map(\.id))
-        func garder<T: Contenu>(_ l: [T]) -> [T] {
-            l.filter { x in (adultes || !x.adulte) && (x.categories.isEmpty ? choisis.isEmpty || x.versions.contains { voulu($0.pays) } : x.categories.contains(where: visibles.contains)) }
-        }
-        c.chaines = garder(chaines)
-        c.films = garder(films)
-        c.series = garder(series)
-        return c
-    }
 }
 
 extension Version {

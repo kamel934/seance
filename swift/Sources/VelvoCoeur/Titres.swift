@@ -331,14 +331,15 @@ private let scienceFiction = Motif(#"\bsci(?:ence)?[ -]?fi(?:ction)?\b"#, sansCa
 private let beinSports = Motif(#"^beIN sports?"#, sansCasse: true)
 private let apresTiret = Motif(#" - \p{L}"#)
 
-public func lireNomCategorie(_ brut: String) -> CategorieLue {
+/// `pays: false` : le préfixe est déjà retiré, et plus aucun mot n’est pris pour un pays.
+public func lireNomCategorie(_ brut: String, pays lisPays: Bool = true) -> CategorieLue {
     var e = Etiquettes()
     let adulte = adulteVu.correspond(brut) && !jeuneAdulte.correspond(brut)
     var gardes: [String] = []
     var type = ""
     let segments = coupeCategorie.couper(preparer(brut)).filter { !$0.isEmpty }
     for (i, segment) in segments.enumerated() {
-        if segments.count > 1, let pays = lirePays(segment) {
+        if lisPays, segments.count > 1, let pays = lirePays(segment) {
             e.pays = e.pays ?? pays
             continue
         }
@@ -350,7 +351,7 @@ public func lireNomCategorie(_ brut: String) -> CategorieLue {
                 if type.isEmpty { type = haut }
                 continue
             }
-            if mots.count > 1, j == 0 || j == mots.count - 1, codeCourt.correspond(mot), let pays = lirePays(mot) {
+            if lisPays, mots.count > 1, j == 0 || j == mots.count - 1, codeCourt.correspond(mot), let pays = lirePays(mot) {
                 e.pays = e.pays ?? pays
                 continue
             }
@@ -368,19 +369,26 @@ public func lireNomCategorie(_ brut: String) -> CategorieLue {
         else if segments.count != 1, let pays = e.pays { nom = nomPays(pays) }
         else { nom = brut.rogne }
     } else {
-        nom = nom.split(separator: " ", omittingEmptySubsequences: false).map { bout -> String in
-            let mot = String(bout)
-            let haut = mot.uppercased().sansAccents
-            if haut == "BEIN" { return "beIN" }
-            let enCapitales = mot == mot.uppercased()
-            if let connu = motsConnus[haut], enCapitales || connu != connu.lowercased() { return connu }
-            return !enCapitales || sigles.contains(haut) || chiffre.correspond(mot) ? mot : mot.lowercased()
-        }.joined(separator: " ")
-        nom = scienceFiction.remplacer(nom, par: "science-fiction")
-        nom = beinSports.remplacer(nom, par: "beIN Sports")
-        nom = apresTiret.remplacer(nom) { $0.tout.uppercased() }
-        if !nom.hasPrefix("beIN") { nom = nom.majusculeInitiale }
+        nom = mettreEnForme(nom)
     }
     let cle = plat(nom).split(separator: " ").map { $0.count > 3 && $0.hasSuffix("s") ? String($0.dropLast()) : String($0) }.joined(separator: " ")
     return CategorieLue(nom: nom, etiquettes: e, cle: "\(e.pays ?? ""):\(cle)", adulte: adulte)
+}
+
+/// « SCIENCE FICTION » devient « Science-fiction » ; les sigles et les marques gardent leur écriture.
+func mettreEnForme(_ brut: String) -> String {
+    var nom = brut
+    nom = nom.split(separator: " ", omittingEmptySubsequences: false).map { bout -> String in
+        let mot = String(bout)
+        let haut = mot.uppercased().sansAccents
+        if haut == "BEIN" { return "beIN" }
+        let enCapitales = mot == mot.uppercased()
+        if let connu = motsConnus[haut], enCapitales || connu != connu.lowercased() { return connu }
+        return !enCapitales || sigles.contains(haut) || chiffre.correspond(mot) ? mot : mot.lowercased()
+    }.joined(separator: " ")
+    nom = scienceFiction.remplacer(nom, par: "science-fiction")
+    nom = beinSports.remplacer(nom, par: "beIN Sports")
+    nom = apresTiret.remplacer(nom) { $0.tout.uppercased() }
+    if !nom.hasPrefix("beIN") { nom = nom.majusculeInitiale }
+    return nom
 }
