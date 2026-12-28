@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+@testable import VelvoCoeur
+
+@MainActor private final class FauxLecteur: Pilote {
+    var ordres: [String] = []
+    func charger(_ e: Essai, depart: Double) { ordres.append("charger \(e.adresse) à \(Int(depart))") }
+    func lire() { ordres.append("lire") }
+    func pause() { ordres.append("pause") }
+    func aller(_ s: Double) { ordres.append("aller \(Int(s))") }
+    func audio(_ id: String) { ordres.append("audio \(id)") }
+    func sousTitre(_ id: String?) { ordres.append("texte \(id ?? "aucun")") }
+    func muet(_ oui: Bool) {}
+    func vitesse(_ v: Double) {}
+    func image(_ max: CGSize?) {}
+    func vider() { ordres.append("vider") }
+    var charges: [String] { ordres.filter { $0.hasPrefix("charger") } }
+}
+
+@MainActor private final class Banc {
+    let apple = FauxLecteur(), vlc = FauxLecteur()
+    var t = Date(timeIntervalSince1970: 1_000_000)
+    var notes: [Double] = []
+    var langues = Langues()
+    var code = 404
+    var seance: Seance!
+
+    init() {
+        seance = Seance(.init(
+            pilote: { [unowned self] in $0 == .apple ? apple : vlc },
+            essais: { m in ["a", "b"].map { Essai(adresse: "\(m.cle)-\($0)", moteur: $0 == "a" ? .apple : .vlc, hls: false) } },
+            sonder: { [unowned self] _ in code },
+            noter: { [unowned self] _, p, _ in notes.append(p) },
+            langues: { [unowned self] in langues },
+            retenir: { [unowned self] in langues = $0 },
+            maintenant: { [unowned self] in t },
+            // Les relances sont immédiates ; la surveillance d’une seconde, elle, ne se déclenche pas.
+            dormir: { if $0 == 1 { try await Task.sleep(for: .seconds(60)) } }
+        ))
+    }
+    func temps(_ p: Double, duree: Double = 6000) {
+        t += 1
+        seance.signaler(.temps(position: p, charge: p, duree: duree))
+    }
+    func laisser() async { for _ in 0..<30 { await Task.yield() } }
+}
+
+@MainActor @Test func uneVideoIllisiblePasseAuLecteurSuivantPuisExpliqueLaPanne() async {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X", depart: 120))
+    #expect(b.apple.charges == ["charger film:x-a à 120"])
+    b.seance.signaler(.erreur)
+    await b.laisser()
+    #expect(b.vlc.charges == ["charger film:x-b à 120"])
+    #expect(b.apple.ordres.last == "vider")
+    b.seance.signaler(.erreur)
+    await b.laisser()
+    #expect(b.seance.phase == .panne)
+    #expect(b.seance.panne?.titre == "Ce film n’est plus sur le serveur")
+}
+
+@MainActor @Test func unFluxQuiMarchaitEstRelanceAuMemeEndroit() async {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    b.seance.signaler(.pret)
+    for p in 1...40 { b.temps(Double(p)) }
+    b.seance.signaler(.erreur)
+    b.seance.signaler(.erreur) // un second signal de la même panne ne compte pas
+    await b.laisser()
+    #expect(b.apple.charges.last == "charger film:x-a à 40")
+    #expect(b.vlc.charges.isEmpty)
+    #expect(!b.notes.isEmpty)
+}
+
+@MainActor @Test func unDirectNAPasDeFinEtNeSeDeplacePas() async {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "direct:1", genre: .direct, titre: "Une"))
+    b.temps(50)
+    b.seance.aller(10)
+    #expect(!b.apple.ordres.contains("aller 10"))
+    b.seance.signaler(.fin)
+    await b.laisser()
+    #expect(b.apple.charges.count == 2)
+    #expect(b.seance.phase == .chargement)
+}
+
+@MainActor @Test func apresUnSautLAnciennePositionEstIgnoree() {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    b.temps(100)
+    b.seance.aller(3000)
+    b.temps(101)
+    #expect(b.seance.position == 3000)
+    b.temps(3001)
+    #expect(b.seance.position == 3001)
+}
+
+@MainActor @Test func laLangueChoisieEstRetrouveeLaFoisSuivante() {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    let audio = [Piste(id: "1", nom: "Anglais", langue: "eng", active: true), Piste(id: "2", nom: "Français", langue: "fre", active: false)]
+    b.seance.signaler(.pistes(audio: audio, sousTitres: []))
+    b.seance.choisirAudio("2")
+    #expect(b.langues.audio == "fre")
+    b.seance.ouvrir(Media(cle: "film:y", genre: .film, titre: "Y"))
+    b.seance.signaler(.pistes(audio: [Piste(id: "9", nom: "Français", langue: "fr", active: false)], sousTitres: []))
+    #expect(b.apple.ordres.last == "audio 9")
+}
+
+@MainActor @Test func laVitesseSuitLaSerieMaisPasLeFilmSuivant() {
+    let b = Banc()
+    func episode(_ n: Int) -> Media { Media(cle: "serie:s:1:\(n)", genre: .episode, titre: "S", repere: Repere(genre: .episode, id: "s", titre: "S", saison: 1, numero: n)) }
+    b.seance.ouvrir(episode(1))
+    b.seance.choisirVitesse(1.5)
+    b.seance.ouvrir(episode(2))
+    #expect(b.seance.vitesse == 1.5)
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    #expect(b.seance.vitesse == 1)
+}

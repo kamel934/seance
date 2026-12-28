@@ -1,0 +1,385 @@
+import Foundation
+import Observation
+
+public struct Media: Sendable, Equatable {
+    /// « direct:ID », « film:ID », « serie:ID:S:E »
+    public var cle: String
+    public var genre: GenreVideo
+    public var titre: String
+    public var sousTitre: String?
+    public var image: String?
+    public var versions: [Version]
+    /// Version choisie à la main.
+    public var choisie: Version?
+    /// Adresse déjà connue, pour un programme à revoir.
+    public var adresse: String?
+    /// Où reprendre, en secondes.
+    public var depart: Double = 0
+    /// Ce qu’il faut noter pour reprendre plus tard, et l’épisode d’après.
+    public var repere: Repere?
+    public var suivant: Repere?
+
+    public init(cle: String, genre: GenreVideo, titre: String, sousTitre: String? = nil, image: String? = nil, versions: [Version] = [], choisie: Version? = nil, adresse: String? = nil, depart: Double = 0, repere: Repere? = nil, suivant: Repere? = nil) {
+        (self.cle, self.genre, self.titre, self.sousTitre, self.image, self.versions) = (cle, genre, titre, sousTitre, image, versions)
+        (self.choisie, self.adresse, self.depart, self.repere, self.suivant) = (choisie, adresse, depart, repere, suivant)
+    }
+
+    /// La même vidéo, dans la même version : rien à relancer.
+    public func memeLecture(_ b: Media?) -> Bool { cle == b?.cle && choisie?.signature == b?.choisie?.signature }
+    /// Le même film, ou deux épisodes de la même série.
+    public func memeOeuvre(_ b: Media?) -> Bool { genre == b?.genre && genre != .direct && (cle == b?.cle || (repere != nil && repere?.id == b?.repere?.id)) }
+}
+
+public struct Piste: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var nom: String
+    public var langue: String
+    public var active: Bool
+    public init(id: String, nom: String, langue: String, active: Bool) { (self.id, self.nom, self.langue, self.active) = (id, nom, langue, active) }
+}
+
+/// Un lecteur vidéo, vu de la séance.
+@MainActor public protocol Pilote: AnyObject {
+    func charger(_ essai: Essai, depart: Double)
+    func lire()
+    func pause()
+    func aller(_ secondes: Double)
+    func audio(_ id: String)
+    func sousTitre(_ id: String?)
+    func muet(_ oui: Bool)
+    func vitesse(_ v: Double)
+    /// Définition à ne pas dépasser ; `nil` : le lecteur choisit selon le réseau.
+    func image(_ max: CGSize?)
+    func vider()
+}
+
+public enum Signal: Sendable {
+    case pret, attente, fin, erreur
+    case temps(position: Double, charge: Double, duree: Double)
+    case joue(Bool)
+    case pistes(audio: [Piste], sousTitres: [Piste])
+    case images([CGSize], actuelle: CGSize?)
+    case tele(Bool)
+}
+
+public enum Phase: Sendable { case repos, chargement, lecture, fin, panne }
+
+/// Langues choisies la dernière fois.
+public struct Langues: Codable, Sendable, Equatable {
+    public enum Textes: Codable, Sendable, Equatable { case sans, langue(String) }
+    public var audio: String?
+    public var textes: Textes?
+    public init(audio: String? = nil, textes: Textes? = nil) { (self.audio, self.textes) = (audio, textes) }
+}
+
+/// Une lecture, de l’ouverture à la fin : essais successifs, relances, reprise, langues.
+/// Ne connaît aucun lecteur vidéo : elle donne des ordres à un pilote, qui lui renvoie des signaux.
+@MainActor @Observable public final class Seance {
+    public struct Dehors {
+        public var pilote: (Moteur) -> any Pilote
+        public var essais: (Media) -> [Essai]
+        /// Ce que le serveur répond pour cette adresse ; 0 s’il se tait.
+        public var sonder: (Essai) async -> Int
+        public var noter: (Media, Double, Double) -> Void
+        public var langues: () -> Langues
+        public var retenir: (Langues) -> Void
+        public var maintenant: () -> Date
+        public var dormir: (Double) async throws -> Void
+
+        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+            (self.pilote, self.essais, self.sonder, self.noter) = (pilote, essais, sonder, noter)
+            (self.langues, self.retenir, self.maintenant, self.dormir) = (langues, retenir, maintenant, dormir)
+        }
+    }
+
+    public private(set) var media: Media?
+    public private(set) var essai: Essai?
+    public private(set) var phase = Phase.repos
+    public private(set) var panne: Panne?
+    /// Ce que veut l’utilisateur ; l’image peut encore se charger.
+    public private(set) var joue = false
+    public private(set) var position = 0.0
+    public private(set) var duree = 0.0
+    /// Position jusqu’où la vidéo est déjà téléchargée.
+    public private(set) var charge = 0.0
+    public private(set) var muet = false
+    public private(set) var audio: [Piste] = []
+    public private(set) var sousTitres: [Piste] = []
+    /// L’image est sur une télé, par AirPlay.
+    public private(set) var surTele = false
+    public private(set) var vitesse = 1.0
+    /// Définitions proposées par la vidéo, de la plus grande à la plus petite ; vide s’il n’y en a qu’une.
+    public private(set) var images: [CGSize] = []
+    public private(set) var imageMax: CGSize?
+    public private(set) var image: CGSize?
+
+    @ObservationIgnored private let dehors: Dehors
+    @ObservationIgnored private var liste: [Essai] = []
+    @ObservationIgnored private var rang = 0
+    @ObservationIgnored private var reprises = 0
+    /// Cet essai a déjà montré de l’image.
+    @ObservationIgnored private var aLu = false
+    /// Une panne est en cours de traitement : les signaux ne comptent plus.
+    @ObservationIgnored private var sourd = true
+    @ObservationIgnored private var ouverture = 0
+    @ObservationIgnored private var relance: Task<Void, Never>?
+    @ObservationIgnored private var garde: Task<Void, Never>?
+    @ObservationIgnored private var mouvement = Date.distantPast
+    @ObservationIgnored private var depuis: Date?
+    @ObservationIgnored private var note = Date.distantPast
+    @ObservationIgnored private var cible: (position: Double, jusque: Date)?
+    @ObservationIgnored private var langueMise = (audio: false, textes: false)
+
+    public init(_ dehors: Dehors) { self.dehors = dehors }
+
+    private var pilote: (any Pilote)? { essai.map { dehors.pilote($0.moteur) } }
+    public var enDirect: Bool { media?.genre == .direct }
+
+    // MARK: Ordres
+
+    public func ouvrir(_ m: Media, muet: Bool = false) {
+        noter()
+        arreter()
+        ouverture += 1
+        // La vitesse choisie vaut pour toute la série, pas pour le film d’après.
+        if !m.memeOeuvre(media) { vitesse = 1 }
+        liste = dehors.essais(m)
+        (rang, reprises, aLu) = (0, 0, false)
+        note = dehors.maintenant()
+        (media, self.muet, joue, position, duree, charge, imageMax) = (m, muet, true, m.depart, 0, 0, nil)
+        lancer()
+    }
+
+    public func fermer() {
+        guard media != nil else { return }
+        noter()
+        arreter()
+        ouverture += 1
+        pilote?.vider()
+        aLu = false
+        (media, essai, panne, phase, joue, position, duree, charge) = (nil, nil, nil, .repos, false, 0, 0, 0)
+        (audio, sousTitres, images, image, imageMax, surTele, vitesse) = ([], [], [], nil, nil, false, 1)
+    }
+
+    public func basculer() {
+        if phase == .panne { return reessayer() }
+        if phase == .fin {
+            (joue, position) = (true, 0)
+            return lancer()
+        }
+        joue.toggle()
+        if joue { pilote?.lire() } else {
+            pilote?.pause()
+            noter()
+        }
+    }
+
+    public func reessayer() {
+        guard media != nil else { return }
+        (rang, reprises, aLu, joue) = (0, 0, false, true)
+        lancer()
+    }
+
+    /// Reprend le direct là où il en est vraiment.
+    public func versDirect() {
+        guard enDirect else { return }
+        joue = true
+        lancer()
+    }
+
+    public func aller(_ secondes: Double) {
+        guard media != nil, !enDirect else { return }
+        position = max(0, min(duree > 0 ? duree : .infinity, secondes))
+        cible = (position, dehors.maintenant().addingTimeInterval(1.5))
+        mouvement = dehors.maintenant()
+        if phase != .fin { return pilote?.aller(position) ?? () }
+        joue = true
+        lancer()
+    }
+
+    public func sauter(_ secondes: Double) { aller(position + secondes) }
+
+    public func couperSon(_ oui: Bool) {
+        muet = oui
+        pilote?.muet(oui)
+    }
+
+    public func choisirAudio(_ id: String) {
+        langueMise.audio = true
+        pilote?.audio(id)
+        for i in audio.indices { audio[i].active = audio[i].id == id }
+        if let p = audio.first(where: \.active), !p.langue.isEmpty {
+            var l = dehors.langues()
+            l.audio = p.langue
+            dehors.retenir(l)
+        }
+    }
+
+    public func choisirSousTitre(_ id: String?) {
+        langueMise.textes = true
+        pilote?.sousTitre(id)
+        for i in sousTitres.indices { sousTitres[i].active = sousTitres[i].id == id }
+        let p = sousTitres.first(where: \.active)
+        if p?.langue.isEmpty == true { return }
+        var l = dehors.langues()
+        l.textes = p.map { .langue($0.langue) } ?? .sans
+        dehors.retenir(l)
+    }
+
+    public func choisirVitesse(_ v: Double) {
+        guard media != nil, !enDirect else { return }
+        vitesse = v
+        pilote?.vitesse(v)
+    }
+
+    public func choisirImage(_ max: CGSize?) {
+        imageMax = max
+        pilote?.image(max)
+    }
+
+    /// La même vidéo dans une autre version, au même endroit.
+    public func changerVersion(_ v: Version) {
+        guard var m = media else { return }
+        (m.choisie, m.depart) = (v, position)
+        ouvrir(m, muet: muet)
+    }
+
+    /// Enregistre la position : à appeler quand l’appli passe en arrière-plan.
+    public func noter() {
+        note = dehors.maintenant()
+        if let media, aLu, duree > 0 { dehors.noter(media, position, duree) }
+    }
+
+    // MARK: Signaux du pilote
+
+    public func signaler(_ s: Signal) {
+        if case let .tele(oui) = s { return surTele = oui }
+        guard media != nil, !sourd else { return }
+        switch s {
+        case .pret: phase = .lecture
+        case .attente: phase = .chargement
+        case let .temps(p, c, d): avancer(p, c, d)
+        case let .joue(oui):
+            if oui == joue { return }
+            joue = oui
+            if !oui { noter() }
+        case let .pistes(a, t):
+            (audio, sousTitres) = (a, t)
+            mettreLangues()
+        case let .images(l, actuelle): (images, image) = (l, actuelle)
+        case .fin:
+            if enDirect { return echouer() } // un direct n’a pas de fin : le serveur a coupé
+            position = duree
+            noter()
+            arreter()
+            (phase, joue) = (.fin, false)
+        case .erreur: echouer()
+        case .tele: break
+        }
+    }
+
+    // MARK: Dedans
+
+    private func arreter() {
+        relance?.cancel()
+        garde?.cancel()
+        sourd = true
+    }
+
+    /// Sans aucun mouvement pendant ce temps, la vidéo est considérée comme en panne.
+    private func surveiller() {
+        garde?.cancel()
+        mouvement = dehors.maintenant()
+        garde = Task { [weak self, dehors] in
+            var dernier = dehors.maintenant()
+            while !Task.isCancelled {
+                guard (try? await dehors.dormir(1)) != nil, let self, !Task.isCancelled else { return }
+                let t = dehors.maintenant()
+                // Après une veille de l’iPhone, l’absence de mouvement ne veut rien dire.
+                if t.timeIntervalSince(dernier) > 5 || !self.joue { self.mouvement = t }
+                dernier = t
+                if t.timeIntervalSince(self.mouvement) > (self.enDirect ? 15 : 30) { return self.echouer() }
+            }
+        }
+    }
+
+    private func lancer() {
+        guard rang < liste.count else { return renoncer() }
+        let e = liste[rang]
+        if let ancien = essai, ancien.moteur != e.moteur { dehors.pilote(ancien.moteur).vider() }
+        relance?.cancel()
+        (depuis, cible, langueMise, sourd) = (nil, nil, (false, false), false)
+        (essai, phase, panne, audio, sousTitres, images, image) = (e, .chargement, nil, [], [], [], nil)
+        let p = dehors.pilote(e.moteur)
+        p.muet(muet)
+        p.vitesse(vitesse)
+        p.image(imageMax)
+        p.charger(e, depart: enDirect ? 0 : position)
+        surveiller()
+    }
+
+    /// Un flux qui marchait revient souvent de lui-même : on le relance, de moins en moins vite. Sinon, essai suivant.
+    private func echouer() {
+        arreter()
+        var attente = 0.0
+        if aLu, reprises < (enDirect ? 5 : 2) {
+            attente = 0.5 * pow(2, Double(reprises))
+            reprises += 1
+        } else {
+            (rang, reprises, aLu) = (rang + 1, 0, false)
+            if rang >= liste.count { return renoncer() }
+        }
+        phase = .chargement
+        relance = Task { [weak self, dehors] in
+            if attente > 0, (try? await dehors.dormir(attente)) == nil { return }
+            if !Task.isCancelled { self?.lancer() }
+        }
+    }
+
+    private func renoncer() {
+        guard let media else { return }
+        arreter()
+        pilote?.vider()
+        essai = nil
+        let celle = ouverture
+        Task {
+            let code = if let premier = liste.first { await dehors.sonder(premier) } else { Int?.none }
+            guard celle == ouverture, sourd else { return }
+            (phase, panne, joue) = (.panne, direPanne(media.genre, code: code), false)
+        }
+    }
+
+    private func mettreLangues() {
+        let voulues = dehors.langues()
+        if !langueMise.audio, let v = voulues.audio, let p = audio.first(where: { dansLaLangue($0.langue, v) }) {
+            langueMise.audio = true
+            if !p.active { pilote?.audio(p.id) }
+        }
+        if langueMise.textes { return }
+        switch voulues.textes {
+        case nil: return
+        case .sans: if sousTitres.contains(where: \.active) { pilote?.sousTitre(nil) }
+        case let .langue(v):
+            guard let p = sousTitres.first(where: { dansLaLangue($0.langue, v) }) else { return }
+            langueMise.textes = true
+            if !p.active { pilote?.sousTitre(p.id) }
+        }
+    }
+
+    private func avancer(_ p: Double, _ c: Double, _ d: Double) {
+        let t = dehors.maintenant()
+        // Juste après un saut, le lecteur donne encore l’ancienne position.
+        if let cible, t < cible.jusque, abs(p - cible.position) > 3 { return }
+        cible = nil
+        if abs(p - position) > 0.05 {
+            mouvement = t
+            aLu = true
+            depuis = depuis ?? t
+            if let depuis, t.timeIntervalSince(depuis) > 10 { reprises = 0 }
+            if joue, phase == .chargement { phase = .lecture }
+        }
+        (position, charge) = (p, c)
+        if d > 0, d.isFinite, !enDirect, d != duree { duree = d }
+        if t.timeIntervalSince(note) >= 5 { noter() }
+    }
+}

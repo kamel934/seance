@@ -11,4 +11,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Faux fournisseur
+        run: |
+          nohup node faux-serveur/serveur.ts 8123 400 > serveur.log 2>&1 &
+          for i in $(seq 20); do curl -sf 'http://127.0.0.1:8123/player_api.php?username=demo&password=secret' > /dev/null && break; sleep 1; done
       - run: swift test --package-path swift 2>&1 | tail -n 200; exit ${PIPESTATUS[0]}
