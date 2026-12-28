@@ -34,7 +34,13 @@ func separerPrefixe(_ brut: String) -> (prefixe: String?, reste: String) {
 }
 
 /// Une catégorie située : son rayon, et son nom dans ce rayon.
-struct Place { var prefixe: String?, rayon: String, nomRayon: String, complet: String, court: String }
+struct Place {
+    let prefixe: String?
+    var rayon: String
+    var nomRayon: String
+    let complet: String
+    var court: String
+}
 
 private let bords = CharacterSet(charactersIn: "|/-–—:&+ ").union(.whitespaces)
 
