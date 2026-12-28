@@ -28,12 +28,12 @@ public struct EpisodeTmdb: Codable, Sendable, Equatable {
     public var duree: Double?
 }
 
-private typealias Objet = [String: Any]
-private func liste(_ x: Any?) -> [Objet] { x as? [Objet] ?? [] }
-private func texte(_ x: Any?) -> String? { (x as? String).map(\.rogne).flatMap { $0.isEmpty ? nil : $0 } }
-private func positif(_ x: Any?) -> Double? { (x as? NSNumber)?.doubleValue.nonNul }
-private func image(_ x: Any?) -> String? { texte(x).flatMap { $0.hasPrefix("/") ? "https://image.tmdb.org/t/p/original\($0)" : nil } }
-private func annee(_ x: Any?) -> Int? { texte(x).flatMap { Int($0.prefix(4)) } }
+private typealias Donnees = [String: Any]
+private func objets(_ x: Any?) -> [Donnees] { x as? [Donnees] ?? [] }
+private func mot(_ x: Any?) -> String? { (x as? String).map(\.rogne).flatMap { $0.isEmpty ? nil : $0 } }
+private func valeur(_ x: Any?) -> Double? { (x as? NSNumber)?.doubleValue.nonNul }
+private func image(_ x: Any?) -> String? { mot(x).flatMap { $0.hasPrefix("/") ? "https://image.tmdb.org/t/p/original\($0)" : nil } }
+private func anneeDe(_ x: Any?) -> Int? { mot(x).flatMap { Int($0.prefix(4)) } }
 private extension Double { var nonNul: Double? { self > 0 ? self : nil } }
 
 private let formeCle = Motif(#"^(?:[0-9a-f]{32}|eyJ[\w-]+\.[\w-]+\.[\w-]+)$"#, sansCasse: true)
@@ -48,12 +48,12 @@ public struct Tmdb: Sendable {
     let reseau: Reseau
     public init(cle: String, reseau: Reseau = Reseau()) { (self.cle, self.reseau) = (cle, reseau) }
 
-    private func demander(_ chemin: String, _ plus: [String: String] = [:]) async throws -> Objet {
+    private func demander(_ chemin: String, _ plus: [String: String] = [:]) async throws -> Donnees {
         let jeton = cle.hasPrefix("eyJ")
         var p = ["language": "fr-FR"].merging(plus) { $1 }
         if !jeton { p["api_key"] = cle }
         let suite = p.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.encode)" }.joined(separator: "&")
-        return try await reseau.json("https://api.themoviedb.org/3/\(chemin)?\(suite)", delai: 8, entetes: jeton ? ["Authorization": "Bearer \(cle)"] : [:]) as? Objet ?? [:]
+        return try await reseau.json("https://api.themoviedb.org/3/\(chemin)?\(suite)", delai: 8, entetes: jeton ? ["Authorization": "Bearer \(cle)"] : [:]) as? Donnees ?? [:]
     }
 
     /// Faux si TMDB ne reconnaît pas la clé ; une panne du réseau, elle, est levée.
@@ -63,16 +63,16 @@ public struct Tmdb: Sendable {
 
     /// Le bon titre, la bonne année ; dans le doute, rien : une fausse fiche est pire qu’une fiche vide.
     public func trouver(film: Bool, titre: String, annee an: Int?) async throws -> String? {
-        try await Self.choisir(liste(demander("search/\(film ? "movie" : "tv")", ["query": titre, "include_adult": "false"])["results"]), titre: titre, annee: an)
+        try await Self.choisir(objets(demander("search/\(film ? "movie" : "tv")", ["query": titre, "include_adult": "false"])["results"]), titre: titre, annee: an)
     }
 
     static func choisir(_ resultats: [[String: Any]], titre: String, annee an: Int?) -> String? {
         let voulu = lireTitre(titre).cle
         var meilleur: (id: String, rang: Int)?
         for x in resultats {
-            guard let id = positif(x["id"]) else { continue }
-            let noms = ["title", "original_title", "name", "original_name"].compactMap { texte(x[$0]) }.map { lireTitre($0).cle }
-            let sortie = annee(x["release_date"] ?? x["first_air_date"])
+            guard let id = valeur(x["id"]) else { continue }
+            let noms = ["title", "original_title", "name", "original_name"].compactMap { mot(x[$0]) }.map { lireTitre($0).cle }
+            let sortie = anneeDe(x["release_date"] ?? x["first_air_date"])
             let ecart = an.flatMap { a in sortie.map { abs(a - $0) } }
             let exact = noms.contains(voulu)
             let proche = !exact && ecart == 0 && noms.contains { $0.hasPrefix("\(voulu) ") || voulu.hasPrefix("\($0) ") }
@@ -86,42 +86,42 @@ public struct Tmdb: Sendable {
     public func fiche(film: Bool, _ id: String) async throws -> FicheTmdb {
         let equipe = film ? "credits" : "aggregate_credits"
         let r = try await demander("\(film ? "movie" : "tv")/\(id)", ["append_to_response": "\(equipe),videos", "include_video_language": "fr,en"])
-        let credits = r[equipe] as? Objet ?? [:]
-        let videos = liste((r["videos"] as? Objet)?["results"]).filter { texte($0["site"]) == "YouTube" && texte($0["type"]) == "Trailer" && texte($0["key"]) != nil }
+        let credits = r[equipe] as? Donnees ?? [:]
+        let videos = objets((r["videos"] as? Donnees)?["results"]).filter { mot($0["site"]) == "YouTube" && mot($0["type"]) == "Trailer" && mot($0["key"]) != nil }
         var f = FicheTmdb(tmdb: id)
-        f.fiche.resume = texte(r["overview"])
-        f.fiche.duree = positif(r["runtime"]).map { $0 * 60 }
-        let auteurs = (film ? liste(credits["crew"]).filter { texte($0["job"]) == "Director" } : liste(r["created_by"])).compactMap { texte($0["name"]) }
+        f.fiche.resume = mot(r["overview"])
+        f.fiche.duree = valeur(r["runtime"]).map { $0 * 60 }
+        let auteurs = (film ? objets(credits["crew"]).filter { mot($0["job"]) == "Director" } : objets(r["created_by"])).compactMap { mot($0["name"]) }
         f.fiche.realisation = auteurs.isEmpty ? nil : auteurs.joined(separator: ", ")
-        let genres = liste(r["genres"]).compactMap { texte($0["name"]) }
+        let genres = objets(r["genres"]).compactMap { mot($0["name"]) }
         f.fiche.genres = genres.isEmpty ? nil : genres
         f.fiche.fond = image(r["backdrop_path"])
         f.fiche.affiche = image(r["poster_path"])
-        f.fiche.bandeAnnonce = texte((videos.first { texte($0["iso_639_1"]) == "fr" } ?? videos.first)?["key"])
-        f.fiche.note = positif(r["vote_average"]).map { ($0 * 10).rounded() / 10 }
-        f.acteurs = liste(credits["cast"]).prefix(16).compactMap { c in
-            guard let nom = texte(c["name"]), let n = positif(c["id"]) else { return nil }
-            return Acteur(id: Int(n), nom: nom, role: texte(c["character"]) ?? texte(liste(c["roles"]).first?["character"]), photo: image(c["profile_path"]))
+        f.fiche.bandeAnnonce = mot((videos.first { mot($0["iso_639_1"]) == "fr" } ?? videos.first)?["key"])
+        f.fiche.note = valeur(r["vote_average"]).map { ($0 * 10).rounded() / 10 }
+        f.acteurs = objets(credits["cast"]).prefix(16).compactMap { c in
+            guard let nom = mot(c["name"]), let n = valeur(c["id"]) else { return nil }
+            return Acteur(id: Int(n), nom: nom, role: mot(c["character"]) ?? mot(objets(c["roles"]).first?["character"]), photo: image(c["profile_path"]))
         }
-        if let s = r["belongs_to_collection"] as? Objet, let n = positif(s["id"]), let nom = texte(s["name"]) { f.saga = .init(id: Int(n), nom: finSaga.remplacer(nom, par: "")) }
+        if let s = r["belongs_to_collection"] as? Donnees, let n = valeur(s["id"]), let nom = mot(s["name"]) { f.saga = .init(id: Int(n), nom: finSaga.remplacer(nom, par: "")) }
         return f
     }
 
     /// Films d’une saga, dans l’ordre de sortie ; ceux qui ne sont pas encore datés ne comptent pas.
     public func saga(_ id: Int) async throws -> [OeuvreSaga] {
-        try await liste(demander("collection/\(id)")["parts"])
+        try await objets(demander("collection/\(id)")["parts"])
             .compactMap { p -> (OeuvreSaga, String)? in
-                guard let n = positif(p["id"]), let t = texte(p["title"]), let d = texte(p["release_date"]), let a = annee(d) else { return nil }
+                guard let n = valeur(p["id"]), let t = mot(p["title"]), let d = mot(p["release_date"]), let a = anneeDe(d) else { return nil }
                 return (OeuvreSaga(tmdb: String(Int(n)), titre: t, annee: a), d)
             }
             .sorted { $0.1 < $1.1 }.map(\.0)
     }
 
     public func saison(_ id: String, _ numero: Int) async throws -> [EpisodeTmdb] {
-        try await liste(demander("tv/\(id)/season/\(numero)")["episodes"]).compactMap { e in
-            guard let n = positif(e["episode_number"]) else { return nil }
+        try await objets(demander("tv/\(id)/season/\(numero)")["episodes"]).compactMap { e in
+            guard let n = valeur(e["episode_number"]) else { return nil }
             // Sans traduction, TMDB écrit « Épisode 4 » : autant ne rien dire.
-            return EpisodeTmdb(numero: Int(n), titre: texte(e["name"]).flatMap { sansTitre.correspond($0) ? nil : $0 }, resume: texte(e["overview"]), image: image(e["still_path"]), duree: positif(e["runtime"]).map { $0 * 60 })
+            return EpisodeTmdb(numero: Int(n), titre: mot(e["name"]).flatMap { sansTitre.correspond($0) ? nil : $0 }, resume: mot(e["overview"]), image: image(e["still_path"]), duree: valeur(e["runtime"]).map { $0 * 60 })
         }
     }
 }
