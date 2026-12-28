@@ -1,0 +1,203 @@
+/**
+ * Faux serveur Xtream Codes et M3U, pour essayer l’appli sans compte ni vrai fournisseur.
+ *   node faux-serveur/serveur.ts [port] [nombre de films en plus]
+ * Compte : utilisateur « demo », mot de passe « secret ».
+ */
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { gzipSync } from 'node:zlib';
+import { join } from 'node:path';
+import { FILMS, SERIES } from './donnees.ts';
+import { creerFournisseur, episodesDe, programmesDe, type Passage } from './fournisseur.ts';
+
+const ICI = import.meta.dirname;
+const IMAGES = join(ICI, 'images');
+const VIDEO = join(ICI, 'video');
+const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+const deux = (n: number) => String(n).padStart(2, '0');
+const texteDate = (s: number) => {
+  const d = new Date(s * 1000);
+  return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())} ${deux(d.getHours())}:${deux(d.getMinutes())}:${deux(d.getSeconds())}`;
+};
+
+export interface Options {
+  port?: number;
+  hote?: string;
+  /** Nombre de films ajoutés au catalogue inventé. */
+  volume?: number;
+}
+
+export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60 }: Options = {}) {
+  const f = creerFournisseur(volume);
+  /** Toutes les adresses demandées, pour vérifier ce que l’appli fait vraiment. */
+  const journal: string[] = [];
+  /** Adresses mises en panne pendant un test. */
+  const pannes = new Set<string>();
+  /** Le compte « demo », modifiable pendant un test. */
+  const compte = { fin: Date.UTC(2027, 2, 14, 12) / 1000 };
+
+  const segments = existsSync(join(VIDEO, 'direct.json')) ? (JSON.parse(readFileSync(join(VIDEO, 'direct.json'), 'utf8')) as { fichier: string; duree: number }[]) : [];
+
+  function repondre(res: ServerResponse, code: number, corps: string | Buffer, type = 'application/json; charset=utf-8') {
+    res.writeHead(code, { 'content-type': type, 'content-length': Buffer.byteLength(corps) });
+    res.end(corps);
+  }
+
+  function fichier(req: IncomingMessage, res: ServerResponse, chemin: string, type: string) {
+    if (!existsSync(chemin)) return repondre(res, 404, 'introuvable', 'text/plain');
+    const taille = statSync(chemin).size;
+    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '');
+    const debut = m?.[1] ? Number(m[1]) : m?.[2] ? taille - Number(m[2]) : 0;
+    const fin = m?.[1] && m[2] ? Math.min(Number(m[2]), taille - 1) : taille - 1;
+    if (debut > fin) {
+      res.writeHead(416, { 'content-range': `bytes */${taille}` });
+      return res.end();
+    }
+    res.writeHead(m ? 206 : 200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': fin - debut + 1, ...(m ? { 'content-range': `bytes ${debut}-${fin}/${taille}` } : {}) });
+    if (req.method === 'HEAD') return res.end();
+    createReadStream(chemin, { start: debut, end: fin }).pipe(res);
+  }
+
+  /** Direct sans fin : les mêmes segments en boucle, avec une fenêtre glissante. */
+  function playlistDirect(base: string): string {
+    const total = segments.reduce((s, x) => s + x.duree, 0);
+    const t = Date.now() / 1000;
+    const boucles = Math.floor(t / total);
+    let reste = t - boucles * total;
+    let i = 0;
+    while (i < segments.length - 1 && reste > (segments[i]?.duree ?? 0)) reste -= segments[i++]?.duree ?? 0;
+    const dernier = boucles * segments.length + i;
+    const lignes = ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${Math.ceil(Math.max(...segments.map((s) => s.duree)))}`, `#EXT-X-MEDIA-SEQUENCE:${dernier - 5}`, `#EXT-X-DISCONTINUITY-SEQUENCE:${Math.floor((dernier - 5) / segments.length)}`];
+    for (let k = dernier - 5; k <= dernier; k++) {
+      const s = segments[((k % segments.length) + segments.length) % segments.length];
+      if (!s) continue;
+      if (k % segments.length === 0) lignes.push('#EXT-X-DISCONTINUITY');
+      lignes.push(`#EXTINF:${s.duree.toFixed(3)},`, `${base}/hls/${s.fichier}`);
+    }
+    return lignes.join('\n') + '\n';
+  }
+
+  const serveur = createServer((req, res) => {
+    const u = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    const base = u.origin;
+    res.setHeader('access-control-allow-origin', '*');
+    res.setHeader('access-control-allow-headers', '*');
+    res.setHeader('access-control-expose-headers', '*');
+    if (req.method === 'OPTIONS') return void res.writeHead(204).end();
+    const image = (nom: string) => (nom ? `${base}/images/${nom}.webp` : '');
+    const chemin = decodeURIComponent(u.pathname);
+    if (!chemin.startsWith('/images/')) journal.push(chemin + u.search);
+    if ([...pannes].some((p) => chemin.includes(p) || u.search.includes(p))) return repondre(res, 500, 'panne', 'text/plain');
+
+    if (chemin.startsWith('/images/')) return fichier(req, res, join(IMAGES, chemin.slice(8).replace(/[^\w.-]/g, '')), 'image/webp');
+    if (chemin.startsWith('/hls/')) return fichier(req, res, join(VIDEO, chemin.slice(5).replace(/[^\w.-]/g, '')), chemin.endsWith('.ts') ? 'video/mp2t' : 'video/mp4');
+
+    const flux = /^\/(?:(live|movie|series)\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.(\w+))?$/.exec(chemin);
+    if (flux) {
+      const [, genre = 'live', utilisateur, mdp, , ext] = flux;
+      if (mdp !== 'secret' || utilisateur === 'expire') return repondre(res, 403, 'interdit', 'text/plain');
+      if (genre === 'live') return ext === 'm3u8' ? repondre(res, 200, playlistDirect(base), 'application/vnd.apple.mpegurl') : fichier(req, res, join(VIDEO, segments[0]?.fichier ?? 'x'), 'video/mp2t');
+      return fichier(req, res, join(VIDEO, 'film.mp4'), ext === 'mkv' ? 'video/x-matroska' : 'video/mp4');
+    }
+
+    const utilisateur = u.searchParams.get('username') ?? '';
+    const valide = u.searchParams.get('password') === 'secret' && ['demo', 'expire', 'sanshls', 'bloque'].includes(utilisateur);
+    if (utilisateur === 'bloque') return repondre(res, 403, '<html>Forbidden</html>', 'text/html');
+
+    if (chemin === '/player_api.php') return api(res, u, base, valide, utilisateur, image);
+    if (chemin === '/xmltv.php' || chemin === '/guide.xml' || chemin === '/guide.xml.gz') {
+      if (chemin === '/xmltv.php' && !valide) return repondre(res, 403, 'interdit', 'text/plain');
+      const xml = xmltv();
+      return chemin.endsWith('.gz') ? repondre(res, 200, gzipSync(xml), 'application/gzip') : repondre(res, 200, xml, 'text/xml; charset=utf-8');
+    }
+    if (chemin === '/get.php' || chemin === '/liste.m3u') {
+      if (chemin === '/get.php' && !valide) return repondre(res, 403, 'interdit', 'text/plain');
+      return repondre(res, 200, m3u(base, image, chemin === '/liste.m3u' ? 'demo' : utilisateur), 'audio/x-mpegurl; charset=utf-8');
+    }
+    repondre(res, 404, '<html><body>404</body></html>', 'text/html');
+  });
+
+  function api(res: ServerResponse, u: URL, base: string, valide: boolean, utilisateur: string, image: (n: string) => string) {
+    const envoyer = (x: unknown) => repondre(res, 200, JSON.stringify(x));
+    if (!valide) return envoyer({ user_info: { auth: 0 } });
+    const maintenant = Math.floor(Date.now() / 1000);
+    const dans = (c: string) => !u.searchParams.has('category_id') || u.searchParams.get('category_id') === c;
+    switch (u.searchParams.get('action')) {
+      case null:
+        return envoyer({
+          user_info: { username: utilisateur, password: 'secret', message: '', auth: 1, status: utilisateur === 'expire' ? 'Expired' : 'Active', exp_date: utilisateur === 'expire' ? String(maintenant - 86400) : String(compte.fin), is_trial: '0', active_cons: '0', created_at: '1700000000', max_connections: '2', allowed_output_formats: utilisateur === 'sanshls' ? ['ts'] : ['m3u8', 'ts', 'rtmp'] },
+          server_info: { url: u.hostname, port: u.port, https_port: '443', server_protocol: 'http', rtmp_port: '8880', timezone: 'Europe/Paris', timestamp_now: maintenant, time_now: texteDate(maintenant) },
+        });
+      case 'get_live_categories':
+        return envoyer(f.categories.live);
+      case 'get_vod_categories':
+        return envoyer(f.categories.vod);
+      case 'get_series_categories':
+        return envoyer(f.categories.series);
+      case 'get_live_streams':
+        return envoyer(f.direct.filter((c) => dans(c.categorie)).map((c, i) => ({ num: i + 1, name: c.nom, stream_type: 'live', stream_id: c.id, stream_icon: image(c.logo), epg_channel_id: c.epg, added: '1700000000', is_adult: c.nom.startsWith('XXX') ? '1' : '0', category_id: c.categorie, category_ids: [Number(c.categorie)], custom_sid: '', tv_archive: c.rejeu ? 1 : 0, direct_source: '', tv_archive_duration: c.rejeu })));
+      case 'get_vod_streams':
+        return envoyer(f.films.filter((c) => dans(c.categorie)).map((v, i) => ({ num: i + 1, name: v.nom, stream_type: 'movie', stream_id: v.id, stream_icon: image(v.image), rating: v.note, rating_5based: Number(v.note || 0) / 2, added: String(v.ajout), is_adult: v.nom.startsWith('XXX') ? '1' : '0', category_id: v.categorie, container_extension: v.ext, custom_sid: null, direct_source: '' })));
+      case 'get_series':
+        return envoyer(
+          f.series.filter((c) => dans(c.categorie)).map((v, i) => {
+            const m = SERIES.find((s) => s.id === v.modele);
+            return { num: i + 1, name: v.nom, series_id: v.id, cover: image(v.image), plot: m?.resume ?? '', cast: '', director: m?.realisation ?? '', genre: m?.genres.join(', ') ?? '', releaseDate: m ? `${m.annee}-01-15` : '', last_modified: String(v.ajout), rating: String(v.note), rating_5based: Number(v.note || 0) / 2, backdrop_path: m?.fond ? [image(m.fond)] : [], youtube_trailer: '', episode_run_time: '50', category_id: v.categorie };
+          }),
+        );
+      case 'get_vod_info': {
+        const v = f.films.find((x) => String(x.id) === u.searchParams.get('vod_id'));
+        const m = FILMS.find((x) => x.id === v?.modele);
+        // Comme chez les vrais fournisseurs : sans fiche, « info » est un tableau vide.
+        if (!v || !m) return envoyer({ info: [], movie_data: { stream_id: v?.id, name: v?.nom, container_extension: v?.ext } });
+        return envoyer({ info: { movie_image: image(m.affiche ?? ''), tmdb_id: '', name: m.titre, plot: m.resume, cast: m.avec, director: m.realisation, genre: m.genres.join(' / '), releasedate: `${m.annee}-02-11`, rating: m.note, duration_secs: m.duree * 60, duration: `${deux(Math.floor(m.duree / 60))}:${deux(m.duree % 60)}:00`, backdrop_path: m.fond ? [image(m.fond)] : [], youtube_trailer: m.id === 'desert' ? 'aqz-KE-bpKQ' : '', video: [], audio: [], bitrate: 0 }, movie_data: { stream_id: v.id, name: v.nom, added: String(v.ajout), category_id: v.categorie, container_extension: v.ext } });
+      }
+      case 'get_series_info': {
+        const v = f.series.find((x) => String(x.id) === u.searchParams.get('series_id'));
+        if (!v) return envoyer([]);
+        const m = SERIES.find((s) => s.id === v.modele);
+        const episodes: Record<string, unknown[]> = {};
+        for (const e of episodesDe(v)) (episodes[String(e.saison)] ??= []).push({ id: e.id, episode_num: e.numero, title: e.titre, container_extension: v.ext, info: { movie_image: image(e.image), plot: e.resume, duration_secs: e.duree * 60, duration: `00:${deux(Math.min(59, e.duree))}:00`, releasedate: '' }, custom_sid: '', added: String(v.ajout), season: e.saison, direct_source: '' });
+        return envoyer({ seasons: Object.keys(episodes).map((s) => ({ season_number: Number(s), name: `Saison ${s}`, episode_count: 8, cover: '', overview: '' })), info: { name: v.nom, cover: image(v.image), plot: m?.resume ?? '', cast: '', director: m?.realisation ?? '', genre: m?.genres.join(', ') ?? '', releaseDate: '', rating: String(v.note), backdrop_path: m?.fond ? [image(m.fond)] : [], youtube_trailer: '' }, episodes });
+      }
+      case 'get_short_epg':
+      case 'get_simple_data_table': {
+        const c = f.direct.find((x) => String(x.id) === u.searchParams.get('stream_id'))?.chaine;
+        const court = u.searchParams.get('action') === 'get_short_epg';
+        let liste: Passage[] = c ? programmesDe(c, maintenant) : [];
+        if (court) liste = liste.filter((p) => p.fin > maintenant).slice(0, Number(u.searchParams.get('limit') ?? 4));
+        return envoyer({ epg_listings: liste.map((p, i) => ({ id: String(i), epg_id: '1', title: b64(p.titre), lang: 'fr', start: texteDate(p.debut), end: texteDate(p.fin), description: b64(p.resume), channel_id: `${c?.id}.fr`, start_timestamp: String(p.debut), stop_timestamp: String(p.fin), ...(court ? {} : { now_playing: 0, has_archive: p.fin < maintenant ? 1 : 0 }) })) });
+      }
+      default:
+        return envoyer([]);
+    }
+  }
+
+  const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  function xmltv(): string {
+    const maintenant = Math.floor(Date.now() / 1000);
+    const chaines = [...new Map(f.direct.filter((d) => d.chaine).map((d) => [d.epg, d])).values()];
+    const quand = (s: number) => `${new Date(s * 1000).toISOString().replace(/[-:T]/g, '').slice(0, 14)} +0000`;
+    return `<?xml version="1.0" encoding="utf-8" ?>\n<!DOCTYPE tv SYSTEM "xmltv.dtd">\n<tv generator-info-name="faux serveur">\n${chaines.map((d) => `<channel id="${d.epg}"><display-name>${xml(d.chaine?.nom ?? '')}</display-name></channel>`).join('\n')}\n${chaines.flatMap((d) => (d.chaine ? programmesDe(d.chaine, maintenant).map((p) => `<programme start="${quand(p.debut)}" stop="${quand(p.fin)}" channel="${d.epg}"><title lang="fr">${xml(p.titre)}</title><desc lang="fr"><![CDATA[${p.resume}]]></desc></programme>`) : [])).join('\n')}\n</tv>\n`;
+  }
+
+  function m3u(base: string, image: (n: string) => string, utilisateur: string): string {
+    const nom = (id: string, c: Record<string, { category_id: string; category_name: string }[]>) => Object.values(c).flat().find((x) => x.category_id === id)?.category_name ?? '';
+    const l = [`#EXTM3U url-tvg="${base}/guide.xml.gz"`];
+    const ligne = (a: { epg?: string | null; nom: string; image: string; groupe: string }, adresse: string) => l.push(`#EXTINF:-1 tvg-id="${a.epg ?? ''}" tvg-name="${a.nom}" tvg-logo="${image(a.image)}" group-title="${a.groupe}",${a.nom}`, adresse);
+    for (const d of f.direct) ligne({ epg: d.epg, nom: d.nom, image: d.logo, groupe: nom(d.categorie, f.categories) }, `${base}/${utilisateur}/secret/${d.id}`);
+    for (const v of f.films) ligne({ nom: v.nom, image: v.image, groupe: nom(v.categorie, f.categories) }, `${base}/movie/${utilisateur}/secret/${v.id}.${v.ext}`);
+    for (const s of f.series) for (const e of episodesDe(s)) ligne({ nom: e.titre.replace(/ - (S\d+E\d+)/, ' $1'), image: s.image, groupe: nom(s.categorie, f.categories) }, `${base}/series/${utilisateur}/secret/${e.id}.${s.ext}`);
+    return l.join('\n') + '\n';
+  }
+
+  await new Promise<void>((ok) => serveur.listen(port, hote, ok));
+  const adresse = serveur.address();
+  const reel = typeof adresse === 'object' && adresse ? adresse.port : port;
+  return { url: `http://127.0.0.1:${reel}`, port: reel, journal, pannes, compte, fournisseur: f, arreter: () => new Promise<void>((ok) => (serveur.closeAllConnections(), serveur.close(() => ok()))) };
+}
+
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
+  const s = await demarrer({ port: Number(process.argv[2] ?? 8090), hote: '0.0.0.0', volume: Number(process.argv[3] ?? 6000) });
+  console.log(`Faux serveur prêt sur ${s.url}, compte demo / secret`);
+}

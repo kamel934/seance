@@ -1,0 +1,85 @@
+{
+  "expo": {
+    "name": "Séance",
+    "slug": "seance",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icone.png",
+    "scheme": "seance",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#14161b",
+    "primaryColor": "#14161b",
+    "ios": {
+      "bundleIdentifier": "app.seance.tv",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "fr",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "NSLocalNetworkUsageDescription": "Pour trouver les Chromecast et les télés de ta maison."
+      }
+    },
+    "web": {
+      "output": "single",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#14161b",
+          "image": "./assets/demarrage.png",
+          "imageWidth": 120
+        }
+      ],
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": true,
+          "supportsPictureInPicture": true
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      "expo-asset",
+      "expo-font",
+      "expo-image",
+      "expo-web-browser",
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "PORTRAIT_UP"
+        }
+      ],
+      [
+        "react-native-google-cast",
+        {
+          "iosDisableDiscoveryAutostart": true,
+          "iosStartDiscoveryAfterFirstTapOnCastButton": false,
+          "expandedController": false
+        }
+      ],
+      [
+        "expo-libvlc-player",
+        {
+          "supportsBackgroundPlayback": true,
+          "supportsPictureInPicture": true,
+          "localNetworkPermission": "Pour trouver les Chromecast et les télés de ta maison."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

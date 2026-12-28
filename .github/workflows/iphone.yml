@@ -1,0 +1,45 @@
+# Compile la version complète (VLC et Chromecast) sur un Mac de GitHub, sans signature.
+# Le fichier obtenu se signe et s’installe ensuite depuis un PC, avec un identifiant Apple.
+# Ne démarre que sur demande.
+name: Version iPhone
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run
+      - run: npx expo prebuild -p ios --no-install
+      - run: pod install
+        working-directory: ios
+      - name: Compiler
+        run: |
+          xcodebuild -workspace ios/Seance.xcworkspace -scheme Seance -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > compilation.log 2>&1 \
+            || { grep -nE 'error:|fatal error|BUILD FAILED' compilation.log | head -60; tail -n 80 compilation.log; exit 1; }
+      - name: Emballer
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Seance.app Payload/
+          zip -qry Seance.ipa Payload
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Seance
+          path: Seance.ipa
+          retention-days: 7
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: journal
+          path: compilation.log
+          if-no-files-found: ignore
+          retention-days: 7
