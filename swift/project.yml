@@ -1,0 +1,57 @@
+name: Velvo
+options:
+  bundleIdPrefix: app.velvo
+  deploymentTarget: { iOS: "26.0" }
+  developmentLanguage: fr
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+packages:
+  VelvoCoeur: { path: . }
+targets:
+  Velvo:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: VelvoCoeur
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.velvo.tv
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Velvo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: fr
+        CFBundleLocalizations: [fr]
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: { UIColorName: Fond }
+        UIUserInterfaceStyle: Dark
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIAppFonts: [InstrumentSans_400Regular.ttf, InstrumentSans_500Medium.ttf, InstrumentSans_600SemiBold.ttf, InstrumentSans_700Bold.ttf]
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSLocalNetworkUsageDescription: Velvo cherche les télés de ton Wi-Fi pour y envoyer la vidéo.
+        NSBonjourServices: [_googlecast._tcp, _CC1AD845._googlecast._tcp]
+  VelvoEssais:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Essais]
+    dependencies:
+      - target: Velvo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.velvo.tv.essais
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Velvo:
+    build: { targets: { Velvo: all, VelvoEssais: [test] } }
+    test: { targets: [VelvoEssais] }

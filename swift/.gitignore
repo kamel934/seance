@@ -1,1 +1,5 @@
 .build/
+*.xcodeproj/
+*.xcworkspace/
+Pods/
+App/Info.plist

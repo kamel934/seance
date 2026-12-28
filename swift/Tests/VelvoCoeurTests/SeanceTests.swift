@@ -27,13 +27,13 @@ import Testing
 
     init() {
         seance = Seance(.init(
-            pilote: { [unowned self] in $0 == .apple ? apple : vlc },
+            pilote: { in $0 == .apple ? apple : vlc },
             essais: { m in ["a", "b"].map { Essai(adresse: "\(m.cle)-\($0)", moteur: $0 == "a" ? .apple : .vlc, hls: false) } },
-            sonder: { [unowned self] _ in code },
-            noter: { [unowned self] _, p, _ in notes.append(p) },
-            langues: { [unowned self] in langues },
-            retenir: { [unowned self] in langues = $0 },
-            maintenant: { [unowned self] in t },
+            sonder: { _ in code },
+            noter: { _, p, _ in notes.append(p) },
+            langues: { in langues },
+            retenir: { in langues = $0 },
+            maintenant: { in t },
             // Les relances sont immédiates ; la surveillance d’une seconde, elle, ne se déclenche pas.
             dormir: { if $0 == 1 { try await Task.sleep(for: .seconds(60)) } }
         ))
