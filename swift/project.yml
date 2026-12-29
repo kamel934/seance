@@ -27,6 +27,11 @@ targets:
       - package: VLCKit
       - package: GoogleCast
         product: GoogleCastStatic
+    postBuildScripts:
+      # Le module de Google cherche ses ressources à la racine de l’appli, et Swift Package Manager ne les y met pas. Sans elles, sa base des appareils ne s’ouvre pas.
+      - name: Ressources du Chromecast
+        basedOnDependencyAnalysis: false
+        script: cp -R "$BUILT_PRODUCTS_DIR/GoogleCast.framework/"*.bundle "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.velvo.tv

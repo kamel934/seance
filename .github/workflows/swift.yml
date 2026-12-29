@@ -2,7 +2,7 @@
 name: Swift
 on:
   push:
-    branches: [swift, outils]
+    branches: [swift]
 permissions:
   contents: read
 # Un nouvel envoi remplace la compilation en cours.
@@ -225,6 +225,9 @@ jobs:
       - name: Emballer
         run: |
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Velvo.app Payload/
+          # Rien ne charge ce dossier : ce qu’il contient d’utile est déjà à la racine.
+          rm -rf Payload/Velvo.app/Frameworks/GoogleCast.framework
+          test -d Payload/Velvo.app/GoogleCastCoreResources.bundle/CastFrameworkDB.momd || { echo "error: il manque les ressources du Chromecast"; exit 1; }
           zip -qry Velvo.ipa Payload && ls -la Velvo.ipa && ls Payload/Velvo.app Payload/Velvo.app/Frameworks
       - uses: actions/upload-artifact@v7
         with:
