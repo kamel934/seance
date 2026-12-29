@@ -16,9 +16,9 @@ import VelvoCoeur
     var nouveautes: [(serie: Oeuvre, episodes: [(saison: Int, numero: Int)])] {
         let p = modele.prefs
         func depuis(_ s: Oeuvre) -> Date { p.suivis[s.id]?.depuis ?? .distantPast }
-        let l = suivies.compactMap { s -> (serie: Oeuvre, episodes: [(saison: Int, numero: Int)])? in
-            let e = p.suivis[s.id]?.inedits(serie: s.id, p.avancements, maintenant: modele.maintenant) ?? []
-            return e.isEmpty ? nil : (s, e)
+        var l: [(serie: Oeuvre, episodes: [(saison: Int, numero: Int)])] = []
+        for s in suivies {
+            if let e = p.suivis[s.id]?.inedits(serie: s.id, p.avancements, maintenant: modele.maintenant), !e.isEmpty { l.append((s, e)) }
         }
         return l.sorted { depuis($0.serie) > depuis($1.serie) }
     }
