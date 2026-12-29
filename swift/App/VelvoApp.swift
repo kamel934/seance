@@ -2,6 +2,7 @@ import SwiftUI
 import VelvoCoeur
 
 @main struct VelvoApp: App {
+    @UIApplicationDelegateAdaptor private var delegue: DelegueAppli
     @State private var modele = Modele()
     @Environment(\.scenePhase) private var phase
 
@@ -14,6 +15,28 @@ import VelvoCoeur
                 modele.lecture.seance.noter()
                 modele.prefs.ecrire()
             }
+        }
+    }
+}
+
+final class DelegueAppli: NSObject, UIApplicationDelegate {
+    /// Le lecteur se regarde couché, tout le reste debout.
+    static var paysage = false
+
+    func application(_: UIApplication, supportedInterfaceOrientationsFor _: UIWindow?) -> UIInterfaceOrientationMask { Self.paysage ? .landscape : .portrait }
+    func application(_: UIApplication, handleEventsForBackgroundURLSession _: String, completionHandler fini: @escaping () -> Void) { MagasinFichiers.reveil = fini }
+
+    static func tourner(paysage oui: Bool) {
+        paysage = oui
+        for s in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for f in s.windows {
+                var c = f.rootViewController
+                while let v = c {
+                    v.setNeedsUpdateOfSupportedInterfaceOrientations()
+                    c = v.presentedViewController
+                }
+            }
+            s.requestGeometryUpdate(.iOS(interfaceOrientations: oui ? .landscape : .portrait)) { _ in }
         }
     }
 }
@@ -34,7 +57,16 @@ struct Racine: View {
     }
 }
 
-enum Lieu: Hashable { case oeuvre(Genre, String), categorie(Genre, String), ceSoir, tout(Genre, String) }
+enum Lieu: Hashable {
+    /// La liste en continu, à partir de cette catégorie.
+    case categorie(Genre, String)
+    /// Tous les titres d’une catégorie, en grille.
+    case tout(Genre, String)
+    case oeuvre(Genre, String)
+    /// Le programme d’une chaîne.
+    case chaine(String)
+    case ceSoir, favoris, maListe, telechargements, reglages, masquees
+}
 enum Onglet: Hashable { case accueil, direct, films, series, recherche }
 
 /// Où l’on se trouve dans l’appli.
@@ -43,6 +75,11 @@ enum Onglet: Hashable { case accueil, direct, films, series, recherche }
     var chemins: [Onglet: [Lieu]] = [:]
     func aller(_ l: Lieu) { chemins[onglet, default: []].append(l) }
     func ouvrir(_ o: Onglet) { onglet = o }
+    /// Une catégorie s’ouvre dans l’onglet de son genre : le retour y mène à l’Annuaire.
+    func ouvrir(_ k: Categorie) {
+        onglet = switch k.genre { case .direct: .direct; case .films: .films; case .series: .series }
+        chemins[onglet] = [.categorie(k.genre, k.id)]
+    }
 }
 
 struct Onglets: View {
@@ -53,24 +90,32 @@ struct Onglets: View {
         @Bindable var lecture = modele.lecture
         TabView(selection: $navigation.onglet) {
             Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) { pile(.accueil) { Accueil() } }
-            Tab("Direct", systemImage: "tv", value: Onglet.direct) { pile(.direct) { Direct() } }
-            Tab("Films", systemImage: "film", value: Onglet.films) { pile(.films) { Rayon(genre: .films) } }
-            Tab("Séries", systemImage: "rectangle.stack", value: Onglet.series) { pile(.series) { Rayon(genre: .series) } }
+            Tab("Direct", systemImage: "tv", value: Onglet.direct) { pile(.direct) { Annuaire(genre: .direct) } }
+            Tab("Films", systemImage: "film", value: Onglet.films) { pile(.films) { Annuaire(genre: .films) } }
+            Tab("Séries", systemImage: "rectangle.stack", value: Onglet.series) { pile(.series) { Annuaire(genre: .series) } }
             Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Recherche() } }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(BarreTele())
         .environment(navigation)
-        .fullScreenCover(isPresented: $lecture.pleinEcran) { Lecteur().environment(modele) }
+        .fullScreenCover(isPresented: $lecture.pleinEcran) { Lecteur().environment(modele).font(.velvo(17)) }
+        .sheet(isPresented: $lecture.telecommande) { Telecommande().environment(modele).font(.velvo(17)) }
     }
 
     private func pile<V: View>(_ o: Onglet, @ViewBuilder _ racine: () -> V) -> some View {
         NavigationStack(path: Binding { navigation.chemins[o] ?? [] } set: { navigation.chemins[o] = $0 }) {
             racine().navigationDestination(for: Lieu.self) { l in
                 switch l {
-                case let .oeuvre(g, id): Fiche(genre: g, id: id)
-                case let .categorie(g, id): PageCategorie(genre: g, id: id)
-                case let .tout(g, titre): PageTout(genre: g, titre: titre)
+                case let .categorie(g, id): EnContinu(genre: g, depart: id)
+                case let .tout(g, id): PageTout(genre: g, id: id)
+                case let .oeuvre(g, id): PageOeuvre(genre: g, id: id)
+                case let .chaine(id): PageChaine(id: id)
                 case .ceSoir: CeSoir()
+                case .favoris: MesChaines()
+                case .maListe: MaListe()
+                case .telechargements: PageTelechargements()
+                case .reglages: Reglages()
+                case .masquees: CategoriesMasquees()
                 }
             }
         }

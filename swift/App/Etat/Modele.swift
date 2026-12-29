@@ -124,6 +124,8 @@ nonisolated struct Vitrine: Sendable {
         await recalculer()
         ouvert = true
         rafraichir()
+        // Ce qui se téléchargeait repart.
+        _ = telechargements.file
     }
 
     /// Actualise ce qui manque, est ancien ou incomplet, sans attendre pour afficher l’ancien.

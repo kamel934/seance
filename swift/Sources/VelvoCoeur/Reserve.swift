@@ -50,7 +50,7 @@ public func garder(_ c: Catalogue, dans dossier: URL) throws {
 
 /// Le catalogue gardé ; `nil` s’il n’y en a pas, ou s’il est abîmé : il sera redemandé au fournisseur.
 public func relire(_ dossier: URL) -> Catalogue? {
-    func lire<T: Decodable>(_ nom: String, _: T.Type) -> T? { (try? Data(contentsOf: dossier.appending(path: nom))).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+    @Sendable func lire<T: Decodable>(_ nom: String, _: T.Type) -> T? { (try? Data(contentsOf: dossier.appending(path: nom))).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
     func morceaux<T: Codable & Sendable>(_ nom: String, _ n: Int, _: T.Type) -> [T]? {
         let l = surTousLesCoeurs(n) { i in lire("\(nom)-\(i).json", [T].self) ?? [] }
         return l.contains(where: \.isEmpty) ? nil : l.flatMap { $0 }

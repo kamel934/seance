@@ -1,0 +1,330 @@
+import AVFoundation
+import AVKit
+import Combine
+import MediaPlayer
+import SwiftUI
+import VelvoCoeur
+
+/// Le son sort même quand l’iPhone est en silencieux, et continue écran éteint.
+enum SessionSon {
+    static func ouvrir() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+        try? s.setActive(true)
+    }
+    static func fermer() { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+}
+
+/// Le lecteur de l’iPhone : AirPlay, image dans l’image, Dolby et HDR.
+final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate {
+    let lecteur = AVPlayer()
+    let calque: AVPlayerLayer
+    private let signaler: (Signal) -> Void
+    private var suivis: Set<AnyCancellable> = []
+    private var parVideo: Set<AnyCancellable> = []
+    private var horloge: Any?
+    private var depart = 0.0
+    private var voulue = 1.0
+    private var maximum: CGSize?
+    private var pret = false
+    private var veut = false
+    private var petite: AVPictureInPictureController?
+    private var pauseLongue: Task<Void, Never>?
+    private var teleFinie: Task<Void, Never>?
+    private var groupes: (audio: AVMediaSelectionGroup?, textes: AVMediaSelectionGroup?)
+    /// Appelé quand l’utilisateur rouvre l’appli depuis la petite fenêtre, et quand il la ferme.
+    var rouvrir: () -> Void = {}
+    var ferme: () -> Void = {}
+
+    init(_ s: @escaping (Signal) -> Void) {
+        signaler = s
+        calque = AVPlayerLayer(player: lecteur)
+        super.init()
+        lecteur.allowsExternalPlayback = true
+        lecteur.usesExternalPlaybackWhileExternalScreenIsActive = true
+        lecteur.appliesMediaSelectionCriteriaAutomatically = false
+        calque.videoGravity = .resizeAspect
+        horloge = lecteur.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in MainActor.assumeIsolated { self?.battre(t.seconds) } }
+        lecteur.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] in self?.etat($0) }.store(in: &suivis)
+        lecteur.publisher(for: \.isExternalPlaybackActive).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] in self?.versTele($0) }.store(in: &suivis)
+    }
+
+    // MARK: Ordres
+
+    func charger(_ e: Essai, depart: Double) {
+        vider(garderPetite: true)
+        guard let u = URL(string: e.adresse) else { return signaler(.erreur) }
+        SessionSon.ouvrir()
+        self.depart = depart
+        veut = true
+        let i = AVPlayerItem(asset: AVURLAsset(url: u, options: e.entetes.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": e.entetes]))
+        i.audioTimePitchAlgorithm = .timeDomain
+        if let maximum { i.preferredMaximumResolution = maximum }
+        i.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak i] s in if let self, let i, i === lecteur.currentItem { statut(s, i) } }.store(in: &parVideo)
+        i.publisher(for: \.presentationSize).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.direImages() }.store(in: &parVideo)
+        let n = NotificationCenter.default
+        n.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.signaler(.fin) }.store(in: &parVideo)
+        n.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.signaler(.erreur) }.store(in: &parVideo)
+        n.publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.direPistes() }.store(in: &parVideo)
+        lecteur.replaceCurrentItem(with: i)
+        lecteur.defaultRate = Float(voulue)
+        lecteur.play()
+    }
+
+    func lire() {
+        veut = true
+        SessionSon.ouvrir()
+        lecteur.defaultRate = Float(voulue)
+        lecteur.play()
+    }
+    func pause() {
+        veut = false
+        lecteur.pause()
+    }
+    func aller(_ s: Double) { lecteur.seek(to: CMTime(seconds: s, preferredTimescale: 600), toleranceBefore: CMTime(value: 1, timescale: 2), toleranceAfter: CMTime(value: 1, timescale: 2)) }
+    func muet(_ oui: Bool) { lecteur.isMuted = oui }
+    func vitesse(_ v: Double) {
+        voulue = v
+        lecteur.defaultRate = Float(v)
+        if lecteur.rate != 0 { lecteur.rate = Float(v) }
+    }
+    func image(_ max: CGSize?) {
+        maximum = max
+        lecteur.currentItem?.preferredMaximumResolution = max ?? .zero
+    }
+    func audio(_ id: String) {
+        guard let g = groupes.audio, let i = Int(id), g.options.indices.contains(i) else { return }
+        lecteur.currentItem?.select(g.options[i], in: g)
+    }
+    func sousTitre(_ id: String?) {
+        guard let g = groupes.textes else { return }
+        lecteur.currentItem?.select(id.flatMap(Int.init).flatMap { g.options.indices.contains($0) ? g.options[$0] : nil }, in: g)
+    }
+    func vider() { vider(garderPetite: false) }
+
+    private func vider(garderPetite: Bool) {
+        parVideo.removeAll()
+        pauseLongue?.cancel()
+        (pret, veut, depart, groupes) = (false, false, 0, (nil, nil))
+        if !garderPetite, petite?.isPictureInPictureActive == true { petite?.stopPictureInPicture() }
+        lecteur.pause()
+        lecteur.replaceCurrentItem(with: nil)
+    }
+
+    // MARK: Ce que dit le lecteur
+
+    private func statut(_ s: AVPlayerItem.Status, _ i: AVPlayerItem) {
+        switch s {
+        case .failed: signaler(.erreur)
+        case .readyToPlay where !pret:
+            pret = true
+            if depart > 0 { aller(depart) }
+            signaler(.pret)
+            Task { await lirePistes(i) }
+        default: break
+        }
+    }
+
+    private func etat(_ s: AVPlayer.TimeControlStatus) {
+        pauseLongue?.cancel()
+        guard pret else { return }
+        switch s {
+        case .playing:
+            veut = true
+            signaler(.joue(true))
+            signaler(.pret)
+        case .waitingToPlayAtSpecifiedRate: signaler(.attente)
+        case .paused:
+            // Une vraie pause dure : le lecteur s’arrête aussi un instant quand il change de piste ou de position.
+            pauseLongue = Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled, lecteur.timeControlStatus == .paused, lecteur.currentItem != nil {
+                    veut = false
+                    signaler(.joue(false))
+                }
+            }
+        @unknown default: break
+        }
+    }
+
+    private func versTele(_ oui: Bool) {
+        teleFinie?.cancel()
+        if oui { return signaler(.tele(true)) }
+        // Entre deux vidéos, AirPlay s’interrompt un instant.
+        teleFinie = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { signaler(.tele(false)) }
+        }
+    }
+
+    private func battre(_ t: Double) {
+        guard pret, let i = lecteur.currentItem, t.isFinite else { return }
+        let charge = i.loadedTimeRanges.map(\.timeRangeValue).filter { $0.start.seconds <= t + 1 }.map(\.end.seconds).max() ?? t
+        let d = i.duration.seconds
+        signaler(.temps(position: t, charge: charge, duree: d.isFinite ? d : 0))
+    }
+
+    private func lirePistes(_ i: AVPlayerItem) async {
+        let a = try? await i.asset.loadMediaSelectionGroup(for: .audible), t = try? await i.asset.loadMediaSelectionGroup(for: .legible)
+        guard i === lecteur.currentItem else { return }
+        groupes = (a, t)
+        direPistes()
+        direImages()
+    }
+
+    private func direPistes() {
+        guard let i = lecteur.currentItem else { return }
+        func decrire(_ g: AVMediaSelectionGroup?) -> [Piste] {
+            guard let g else { return [] }
+            let choisie = i.currentMediaSelection.selectedMediaOption(in: g)
+            return g.options.enumerated().compactMap { n, o in
+                // Les sous-titres forcés suivent la langue parlée : ils ne se choisissent pas.
+                if o.hasMediaCharacteristic(.containsOnlyForcedSubtitles) { return nil }
+                let code = o.extendedLanguageTag ?? o.locale?.identifier ?? ""
+                return Piste(id: String(n), nom: nomLangue(code, o.displayName, n + 1), langue: code, active: o == choisie)
+            }
+        }
+        signaler(.pistes(audio: decrire(groupes.audio), sousTitres: decrire(groupes.textes)))
+    }
+
+    private func direImages() {
+        guard let i = lecteur.currentItem else { return }
+        let actuelle = i.presentationSize == .zero ? nil : i.presentationSize
+        guard let a = i.asset as? AVURLAsset else { return }
+        Task {
+            var tailles: [CGSize] = []
+            for v in (try? await a.load(.variants)) ?? [] { if let t = v.videoAttributes?.presentationSize, t.height > 0, !tailles.contains(t) { tailles.append(t) } }
+            if i === lecteur.currentItem { signaler(.images(tailles.count > 1 ? tailles.sorted { $0.height > $1.height } : [], actuelle: actuelle)) }
+        }
+    }
+
+    // MARK: Petite fenêtre
+
+    var peutRapetisser: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+    var enPetit: Bool { petite?.isPictureInPictureActive == true }
+
+    /// La petite fenêtre s’ouvre aussi d’elle-même quand on quitte l’appli.
+    func preparerPetite() {
+        guard petite == nil, peutRapetisser else { return }
+        petite = AVPictureInPictureController(playerLayer: calque)
+        petite?.delegate = self
+        petite?.canStartPictureInPictureAutomaticallyFromInline = true
+    }
+    func rapetisser() { enPetit ? petite?.stopPictureInPicture() : petite?.startPictureInPicture() }
+
+    nonisolated func pictureInPictureController(_: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler fini: @escaping (Bool) -> Void) {
+        MainActor.assumeIsolated { rouvrir() }
+        fini(true)
+    }
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_: AVPictureInPictureController) { MainActor.assumeIsolated { ferme() } }
+}
+
+/// L’image du lecteur de l’iPhone.
+struct VueApple: UIViewRepresentable {
+    let pilote: PiloteApple
+    var remplir: Bool
+
+    final class Vue: UIView {
+        var calque: AVPlayerLayer?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            calque?.frame = bounds
+            CATransaction.commit()
+        }
+    }
+
+    func makeUIView(context: Context) -> Vue {
+        let v = Vue()
+        v.calque = pilote.calque
+        v.layer.addSublayer(pilote.calque)
+        pilote.preparerPetite()
+        return v
+    }
+    func updateUIView(_ v: Vue, context: Context) {
+        if pilote.calque.superlayer !== v.layer { v.layer.addSublayer(pilote.calque) }
+        pilote.calque.videoGravity = remplir ? .resizeAspectFill : .resizeAspect
+        v.setNeedsLayout()
+    }
+}
+
+/// Le titre, l’image et les commandes sur l’écran verrouillé, dans le centre de contrôle et sur les écouteurs.
+final class EcranVerrouille {
+    private unowned let lecture: Lecture
+    private var pose = false
+    private var suivi: Task<Void, Never>?
+    private var pochette: (adresse: String, image: MPMediaItemArtwork)?
+
+    init(_ l: Lecture) { lecture = l }
+
+    func activer() {
+        SessionSon.ouvrir()
+        poser()
+        suivi?.cancel()
+        suivi = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.dire()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    func eteindre() {
+        suivi?.cancel()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        SessionSon.fermer()
+    }
+
+    private func poser() {
+        if pose { return }
+        pose = true
+        let c = MPRemoteCommandCenter.shared()
+        func ordre(_ o: MPRemoteCommand, _ faire: @escaping (Seance) -> Void) {
+            o.addTarget { [weak self] _ in
+                MainActor.assumeIsolated { if let s = self?.lecture.seance { faire(s) } }
+                return .success
+            }
+        }
+        ordre(c.playCommand) { if !$0.joue { $0.basculer() } }
+        ordre(c.pauseCommand) { if $0.joue { $0.basculer() } }
+        ordre(c.togglePlayPauseCommand) { $0.basculer() }
+        (c.skipForwardCommand.preferredIntervals, c.skipBackwardCommand.preferredIntervals) = ([10], [10])
+        ordre(c.skipForwardCommand) { $0.sauter(10) }
+        ordre(c.skipBackwardCommand) { $0.sauter(-10) }
+        c.changePlaybackPositionCommand.addTarget { [weak self] e in
+            let t = (e as? MPChangePlaybackPositionCommandEvent)?.positionTime ?? 0
+            MainActor.assumeIsolated { self?.lecture.seance.aller(t) }
+            return .success
+        }
+        for (o, pas) in [(c.nextTrackCommand, 1), (c.previousTrackCommand, -1)] {
+            o.addTarget { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let l = self?.lecture else { return }
+                    if l.seance.enDirect { l.zapper(pas) } else if pas == 1 { l.passerAuSuivant() } else { l.seance.aller(0) }
+                }
+                return .success
+            }
+        }
+    }
+
+    private func dire() {
+        let s = lecture.seance, c = MPRemoteCommandCenter.shared()
+        guard let m = s.media else { return }
+        (c.skipForwardCommand.isEnabled, c.skipBackwardCommand.isEnabled, c.changePlaybackPositionCommand.isEnabled) = (!s.enDirect, !s.enDirect, !s.enDirect)
+        (c.nextTrackCommand.isEnabled, c.previousTrackCommand.isEnabled) = (s.enDirect || m.suivant != nil, s.enDirect)
+        var i: [String: Any] = [MPMediaItemPropertyTitle: m.titre, MPNowPlayingInfoPropertyIsLiveStream: s.enDirect, MPNowPlayingInfoPropertyPlaybackRate: s.joue ? s.vitesse : 0, MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue]
+        i[MPMediaItemPropertyArtist] = m.sousTitre
+        if !s.enDirect { (i[MPNowPlayingInfoPropertyElapsedPlaybackTime], i[MPMediaItemPropertyPlaybackDuration]) = (s.position, s.duree) }
+        if let a = m.image {
+            if pochette?.adresse == a { i[MPMediaItemPropertyArtwork] = pochette?.image } else {
+                Task {
+                    guard let p = await Images.partage.charger(aLaTaille(a, .affiche), 600, logo: false), lecture.seance.media?.image == a else { return }
+                    let image = p.image
+                    pochette = (a, MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image })
+                }
+            }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = i
+    }
+}
