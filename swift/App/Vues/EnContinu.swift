@@ -309,10 +309,17 @@ private struct Loupe: View {
             VStack(alignment: .trailing, spacing: 0) {
                 ForEach(0..<n, id: \.self) { j in
                     let taille = max(1, min(17, pas - 1.5) + 19 * poids[j])
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        if j == vise { Text(Temps.nombre(categories[j].nombre)).font(.velvo(18, .moyen)).foregroundStyle(Teinte.secondaire).fixedSize() }
-                        // Une seule taille de texte, agrandie ensuite : rien à recomposer pendant le geste.
-                        Text(categories[j].court).font(.custom("InstrumentSans-SemiBold", fixedSize: 36)).fixedSize().scaleEffect(taille / 36, anchor: .trailing).frame(width: 0, alignment: .trailing)
+                    Group {
+                        if j == vise {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(Temps.nombre(categories[j].nombre)).font(.velvo(18, .moyen)).foregroundStyle(Teinte.secondaire)
+                                Text(categories[j].court).font(.custom("InstrumentSans-SemiBold", fixedSize: (taille * 2).rounded() / 2))
+                            }
+                            .fixedSize()
+                        } else {
+                            // Une seule taille de texte, agrandie ensuite : rien à recomposer pendant le geste.
+                            Text(categories[j].court).font(.custom("InstrumentSans-SemiBold", fixedSize: 36)).fixedSize().scaleEffect(taille / 36, anchor: .trailing).frame(width: 0, alignment: .trailing)
+                        }
                     }
                     .opacity(taille < 6 ? 0 : 0.5 + 0.5 * poids[j]).frame(height: hauteurs[j])
                 }

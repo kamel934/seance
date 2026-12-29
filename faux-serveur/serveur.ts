@@ -1,6 +1,7 @@
 /**
  * Faux serveur Xtream Codes et M3U, pour essayer l’appli sans compte ni vrai fournisseur.
- *   node faux-serveur/serveur.ts [port] [nombre de films en plus]
+ *   node faux-serveur/serveur.ts [port] [nombre de films en plus] [monde]
+ * « monde » donne le catalogue d’un grand fournisseur, avec tous les pays.
  * Compte : utilisateur « demo », mot de passe « secret ».
  */
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { FILMS, SERIES } from './donnees.ts';
 import { creerFournisseur, episodesDe, programmesDe, type Passage } from './fournisseur.ts';
+import { creerMonde } from './monde.ts';
 
 const ICI = import.meta.dirname;
 const IMAGES = join(ICI, 'images');
@@ -25,10 +27,12 @@ export interface Options {
   hote?: string;
   /** Nombre de films ajoutés au catalogue inventé. */
   volume?: number;
+  /** Tous les pays, comme chez un grand fournisseur. */
+  monde?: boolean;
 }
 
-export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60 }: Options = {}) {
-  const f = creerFournisseur(volume);
+export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, monde = false }: Options = {}) {
+  const f = monde ? creerMonde(volume) : creerFournisseur(volume);
   /** Toutes les adresses demandées, pour vérifier ce que l’appli fait vraiment. */
   const journal: string[] = [];
   /** Adresses mises en panne pendant un test. */
@@ -198,6 +202,6 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60 }: Op
 }
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
-  const s = await demarrer({ port: Number(process.argv[2] ?? 8090), hote: '0.0.0.0', volume: Number(process.argv[3] ?? 6000) });
+  const s = await demarrer({ port: Number(process.argv[2] ?? 8090), hote: '0.0.0.0', volume: Number(process.argv[3] ?? 6000), monde: process.argv[4] === 'monde' });
   console.log(`Faux serveur prêt sur ${s.url}, compte demo / secret`);
 }

@@ -27,6 +27,20 @@ jobs:
         working-directory: swift
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Préparer l’iPhone simulé
+        run: |
+          # Le service des simulateurs met parfois un moment à lister ses iPhone.
+          for i in $(seq 12); do
+            UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-26")) | .value[] | select(.name == "iPhone 17 Pro Max")][0].udid // empty')
+            [ -n "$UDID" ] && break
+            sleep 5
+          done
+          [ -n "$UDID" ] || UDID=$(xcrun simctl create Velvo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max)
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          (xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b) > /tmp/demarrage.log 2>&1 &
       - run: brew install xcodegen > /dev/null && xcodegen generate
       - name: Compiler
         run: |
@@ -34,3 +48,30 @@ jobs:
             -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
           grep -E 'warning:' compilation.log | grep -v appintents | sort -u | head -40
+      - name: Parcourir l’appli
+        env:
+          TEST_RUNNER_VELVO_PHOTOS: ${{ runner.temp }}/photos
+          TEST_RUNNER_VELVO_SERVEUR: http://127.0.0.1:8123
+        run: |
+          mkdir -p "$RUNNER_TEMP/photos"
+          (cd .. && nohup node faux-serveur/serveur.ts 8123 300 monde > "$RUNNER_TEMP/serveur.log" 2>&1 &)
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl status_bar "$UDID" override --time 21:34 --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
+          curl -sf 'http://127.0.0.1:8123/player_api.php?username=demo&password=secret' > /dev/null
+          nohup xcrun simctl io "$UDID" recordVideo --codec h264 --force "$RUNNER_TEMP/photos/parcours.mp4" > /dev/null 2>&1 &
+          FILM=$!
+          set +e
+          xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$UDID" -parallel-testing-enabled NO > essais.log 2>&1
+          code=$?
+          kill -INT $FILM; sleep 4
+          grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" essais.log | sort -u | head -80
+          cp essais.log "$RUNNER_TEMP/photos/" ; find ~/Library/Logs/DiagnosticReports -name 'Velvo*' -exec cp {} "$RUNNER_TEMP/photos/" \;
+          cd "$RUNNER_TEMP/photos" && for f in *.png; do case "$f" in *arbre*) mv "$f" "${f%.png}.txt";; *) sips -s format jpeg -s formatOptions 88 "$f" --out "${f%.png}.jpg" > /dev/null && rm "$f";; esac; done
+          ls -la
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captures
+          path: ${{ runner.temp }}/photos
+          if-no-files-found: ignore

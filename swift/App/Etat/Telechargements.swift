@@ -6,17 +6,21 @@ import VelvoCoeur
 @Observable final class Telechargements {
     @ObservationIgnored private unowned let modele: Modele
     @ObservationIgnored let magasin = MagasinFichiers()
-    @ObservationIgnored private(set) lazy var file = FileTelechargements(Fichiers.lire(Self.nom, [Telechargement].self) ?? [], .init(
-        magasin: magasin,
-        candidats: { [unowned self] t in
-            let versions = await modele.media(cle: t.cle)?.versions ?? [t.version]
-            return candidats(t.repere.genre == .film ? .film : .episode, versions, voulue: t.version, modele.sources)
-        },
-        sonder: { await sonderFichier($0) },
-        ecrire: { Fichiers.ecrire(Self.nom, $0) }))
-    private static let nom = "telechargements.json"
+    @ObservationIgnored private(set) lazy var file: FileTelechargements = creerFile()
 
     init(_ m: Modele) { modele = m }
+
+    private func creerFile() -> FileTelechargements {
+        let nom = "telechargements.json"
+        return FileTelechargements(Fichiers.lire(nom, [Telechargement].self) ?? [], .init(
+            magasin: magasin,
+            candidats: { [unowned self] t in
+                let versions = await modele.media(cle: t.cle)?.versions ?? [t.version]
+                return candidats(t.repere.genre == .film ? .film : .episode, versions, voulue: t.version, modele.sources)
+            },
+            sonder: { await sonderFichier($0) },
+            ecrire: { Fichiers.ecrire(nom, $0) }))
+    }
 
     /// De quoi lire un titre gardé quand le catalogue ne le connaît plus.
     func media(_ cle: String) -> Media? {

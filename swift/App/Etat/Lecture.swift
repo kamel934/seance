@@ -6,7 +6,7 @@ import VelvoCoeur
 @Observable final class Lecture {
     @ObservationIgnored private unowned let modele: Modele
     @ObservationIgnored private(set) lazy var seance: Seance = Seance(.init(
-        pilote: { [unowned self] in $0 == .apple ? apple : vlc },
+        pilote: { [unowned self] m -> any Pilote in if m == .apple { apple } else { vlc } },
         essais: { [unowned self] in essais($0) },
         sonder: { await Reseau().sonder($0.adresse, entetes: $0.entetes) },
         noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },

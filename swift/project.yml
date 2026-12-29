@@ -51,6 +51,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.velvo.tv.essais
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:
   Velvo:
     build: { targets: { Velvo: all, VelvoEssais: [test] } }
