@@ -266,6 +266,14 @@ import XCTest
         return t.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
     }
 
+    /// Secondes de vidéo par seconde de montre.
+    private func allure() -> Double {
+        let (debut, avant) = (Date(), minutage())
+        attendre(8)
+        return Double(minutage() - avant) / Date().timeIntervalSince(debut)
+    }
+    private func toucherFrise(_ part: Double) { a.descendants(matching: .any)["frise"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: part, dy: 0.5)).tap() }
+
     // MARK: Accueil
 
     func test3Accueil() {
@@ -408,12 +416,14 @@ import XCTest
         champ.typeText("dernier mer\n")
         guard toucher(bouton("Le Dernier Méridien"), "Le Dernier Méridien") else { return }
         photo("40-film", apres: 4)
-        if toucher(a.buttons["Télécharger"].firstMatch, "télécharger") { photo("41-film-telecharge", apres: 2) }
+        // À la seconde chance, il est peut-être déjà là, et déjà commencé.
+        if !a.buttons["Téléchargé"].firstMatch.exists, toucher(a.buttons["Télécharger"].firstMatch, "télécharger") { photo("41-film-telecharge", apres: 2) }
         a.swipeUp()
         photo("42-film-bas", apres: 2)
         a.swipeDown()
         attendre(1)
-        toucher(a.buttons["Lecture"].firstMatch, "lecture")
+        let deja = a.buttons["Reprendre"].firstMatch
+        toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
         photo("43-film-lecture", apres: 5)
         attendre(3.5)
         point(0.85, 0.5).doubleTap()
@@ -435,6 +445,66 @@ import XCTest
         descendre(vers: garde)
         photo("48-accueil-telecharges", apres: 0.8)
         if toucher(garde, "sur l’iPhone") { photo("49-telechargements", apres: 1.5) }
+    }
+
+    /// Un programme déjà passé, sur une chaîne que le fournisseur garde sept jours.
+    func testRevoir() {
+        ouvrir()
+        onglet("Direct")
+        toucher(bouton("Generales"), "catégorie")
+        attendre(2)
+        bouton("Hexa").press(forDuration: 1.2)
+        guard toucher(a.buttons["Programme"].firstMatch, "programme"), toucher(a.buttons["À revoir"].firstMatch, "à revoir") else { return }
+        let passe = a.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{2}:[0-9]{2}, .+")).firstMatch
+        present(passe, "un programme passé", 20)
+        photo("57-a-revoir", apres: 1)
+        toucher(passe, "un programme passé")
+        photo("58-revoir-lecture", apres: 6)
+        XCTAssertFalse(parVlc(), "un replay en HLS se lit avec le lecteur d’Apple")
+        suivi()
+        fermerLecteur()
+    }
+
+    /// Un épisode, plus vite, jusqu’à son générique ; puis le suivant s’enchaîne tout seul.
+    func testSerie() {
+        ouvrir()
+        onglet("Recherche")
+        let champ = a.searchFields.firstMatch
+        guard toucher(champ, "champ de recherche", 20) else { return }
+        champ.typeText("les mar\n")
+        guard toucher(bouton("Les Marées, 20"), "Les Marées") else { return }
+        // À la seconde chance, il a déjà été vu : le grand bouton propose alors le deuxième.
+        let grand = a.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "S1 É1")).firstMatch, ligne = a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "1. L’île")).firstMatch
+        guard present(ligne, "les épisodes", 30), toucher(grand.exists ? grand : ligne, "premier épisode") else { return }
+        photo("90-episode", apres: 6)
+        XCTAssertFalse(parVlc(), "un MP4 se lit avec le lecteur d’Apple")
+        suivi()
+        if toucher(a.buttons["Réglages de la vidéo"].firstMatch, "réglages de la vidéo") {
+            toucher(a.buttons["1,5×"].firstMatch, "vitesse")
+            photo("91-episode-vitesse", apres: 1)
+            point(0.2, 0.5).tap()
+            attendre(0.8)
+        }
+        XCTAssertGreaterThan(allure(), 1.2, "la vidéo ne va pas plus vite")
+        // Pendant le générique, le suivant est à un geste.
+        toucherFrise(0.81)
+        present(a.buttons["Épisode suivant"].firstMatch, "épisode suivant", 20)
+        photo("92-episode-generique", apres: 0.5)
+        toucherFrise(0.96)
+        // L’annonce ne reste que huit secondes : une machine lente peut la manquer.
+        if a.buttons["Lire l’épisode suivant"].firstMatch.waitForExistence(timeout: 30) { photo("93-episode-fin", apres: 0.2) }
+        // Sans rien toucher, il démarre, à la même vitesse.
+        guard present(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "S1 É2")).firstMatch, "le deuxième épisode", 40) else { return }
+        photo("94-episode-2", apres: 5)
+        XCTAssertGreaterThan(allure(), 1.2, "la vitesse n’a pas suivi")
+        toucherFrise(0.5)
+        attendre(2.5)
+        suivi()
+        fermerLecteur()
+        present(bouton("Reprendre S1 É2"), "reprendre le deuxième épisode")
+        photo("95-serie-reprendre", apres: 1)
+        onglet("Accueil")
+        photo("96-accueil-serie", apres: 3)
     }
 
     // MARK: Le reste

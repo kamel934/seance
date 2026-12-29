@@ -26,7 +26,7 @@ struct EnContinu: View {
     @State private var defilement = Defilement()
     @State private var pays: RayonVu?
     @State private var tranches: [Tranche<LigneContenu>] = []
-    /// Titres et nombres des tranches.
+    /// Pour la règle.
     @State private var categories: [Categorie] = []
 
     var body: some View {
@@ -35,7 +35,7 @@ struct EnContinu: View {
             tranches: tranches, defilement: defilement, depart: depart, indicateur: !regle,
             hauteur: { l in switch l { case .chaine: agrandi(80); case .oeuvre: 122; case .tout: agrandi(64) } },
             hauteurTitre: { _ in agrandi(50) },
-            titreLu: { t in categories.first { $0.id == t.id }.map { "\($0.court.isEmpty ? $0.nom : $0.court), \(genre.compter($0.nombre))" } ?? "" },
+            titreLu: { t in "\(t.nom), \(genre.compter(t.nombre))" },
             repere: \.categorie,
             cellule: { l in
                 Group {
@@ -47,7 +47,7 @@ struct EnContinu: View {
                 }
                 .padding(.trailing, regle ? 40 : 8).environment(modele).environment(navigation)
             },
-            titre: { t in TitreCategorie(k: categories.first { $0.id == t.id }) })
+            titre: { t in TitreCategorie(nom: t.nom, nombre: t.nombre) })
             .ignoresSafeArea()
             .overlay { if regle { Regle(categories: categories, defilement: defilement) } }
             .background(Teinte.fond)
@@ -100,22 +100,23 @@ struct EnContinu: View {
 
     private func remplir() {
         guard let pays else { return }
-        let e = modele.etalage
-        categories = modele.rangees(pays)
-        tranches = categories.map { k in
-            if genre == .direct { return Tranche(id: k.id, lignes: e.chaines(categorie: k.id).enumerated().map { .chaine($1, rang: $0 + 1, dans: k.id) }) }
+        let e = modele.etalage, rangees = modele.rangees(pays)
+        categories = rangees
+        tranches = rangees.map { k in
+            let nom = k.court.isEmpty ? k.nom : k.court
+            if genre == .direct { return Tranche(id: k.id, nom: nom, nombre: k.nombre, lignes: e.chaines(categorie: k.id).enumerated().map { .chaine($1, rang: $0 + 1, dans: k.id) }) }
             let l = e.oeuvres(categorie: k.id, limite: 60)
-            return Tranche(id: k.id, lignes: l.map { .oeuvre($0, genre, dans: k.id) } + (k.nombre > l.count ? [.tout(k)] : []))
+            return Tranche(id: k.id, nom: nom, nombre: k.nombre, lignes: l.map { .oeuvre($0, genre, dans: k.id) } + (k.nombre > l.count ? [.tout(k)] : []))
         }
     }
 }
 
 private struct TitreCategorie: View {
-    let k: Categorie?
+    let nom: String, nombre: Int
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(k.map { $0.court.isEmpty ? $0.nom : $0.court } ?? "").font(.velvo(21, .gras)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
-            if let k { Text(Temps.nombre(k.nombre)).font(.velvo(16, .moyen)).foregroundStyle(Teinte.secondaire) }
+            Text(nom).font(.velvo(21, .gras)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+            Text(Temps.nombre(nombre)).font(.velvo(16, .moyen)).foregroundStyle(Teinte.secondaire)
             Spacer(minLength: 0)
         }
         .padding(.leading, marge).padding(.trailing, 44).frame(maxHeight: .infinity).background(Teinte.fond)

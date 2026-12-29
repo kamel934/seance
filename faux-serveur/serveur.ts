@@ -135,6 +135,10 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     return lignes.join('\n') + '\n';
   }
 
+  /** Un programme passé : tous les segments, une seule fois. */
+  const playlistFinie = (base: string) =>
+    ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${Math.ceil(Math.max(...segments.map((s) => s.duree)))}`, '#EXT-X-PLAYLIST-TYPE:VOD', ...segments.flatMap((s) => [`#EXTINF:${s.duree.toFixed(3)},`, `${base}/hls/${s.fichier}`]), '#EXT-X-ENDLIST'].join('\n') + '\n';
+
   const serveur = createServer((req, res) => {
     const u = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const base = u.origin;
@@ -146,6 +150,10 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     const chemin = decodeURIComponent(u.pathname);
     if (!chemin.startsWith('/images/')) journal.push(chemin + u.search);
     if (bavard && /^\/(hls|h265)\/|\/secret\/\d+/.test(chemin)) console.log(new Date().toISOString().slice(11, 23), req.method, chemin, req.headers.range ?? '');
+    if (bavard && chemin === '/player_api.php') {
+      const [recu, quoi] = [Date.now(), ['action', 'vod_id', 'series_id', 'stream_id'].map((c) => u.searchParams.get(c)).filter(Boolean).join(' ')];
+      res.on('close', () => console.log(new Date(recu).toISOString().slice(11, 23), quoi || 'compte', `${Date.now() - recu} ms`));
+    }
     if ([...pannes].some((p) => chemin.includes(p) || u.search.includes(p))) return repondre(res, 500, 'panne', 'text/plain');
 
     if (chemin.startsWith('/images/')) return fichier(req, res, join(IMAGES, chemin.slice(8).replace(/[^\w.-]/g, '')), 'image/webp');
@@ -160,6 +168,8 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
       if (genre === 'live') return ext === 'm3u8' ? repondre(res, 200, playlistDirect(base, f.direct.some((c) => String(c.id) === id && /HEVC/.test(c.nom)) ? 'h265' : 'hls'), 'application/vnd.apple.mpegurl') : directContinu(req, res);
       return ext === 'mkv' ? fichier(req, res, filmMkv(), 'video/x-matroska') : fichier(req, res, join(VIDEO, 'film.mp4'), 'video/mp4');
     }
+
+    if (/^\/timeshift\/demo\/secret\/\d+\/\d{4}-\d\d-\d\d:\d\d-\d\d\/\d+\.m3u8$/.test(chemin)) return repondre(res, 200, playlistFinie(base), 'application/vnd.apple.mpegurl');
 
     const utilisateur = u.searchParams.get('username') ?? '';
     const valide = u.searchParams.get('password') === 'secret' && ['demo', 'expire', 'sanshls', 'bloque'].includes(utilisateur);

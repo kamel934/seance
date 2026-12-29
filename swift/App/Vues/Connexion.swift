@@ -201,6 +201,8 @@ struct FormulaireSource: View {
     @State private var clair = false
     @State private var choix = false
     @State private var erreur: String?
+    /// Longueur du mot de passe envoyé. Le champ est vidé, mais garde ses points : encore plein en partant, iOS proposerait de l’enregistrer, même refusé.
+    @State private var parti = 0
     var envoyer: (Acces) -> Void
 
     init(depart: Acces? = nil, erreur: String? = nil, envoyer: @escaping (Acces) -> Void) {
@@ -226,7 +228,7 @@ struct FormulaireSource: View {
                         champ("Identifiant", $utilisateur, "Obligatoire")
                         HStack {
                             LabeledContent("Mot de passe") {
-                                Group { if clair { TextField("Obligatoire", text: $motDePasse) } else { SecureField("Obligatoire", text: $motDePasse).textContentType(.oneTimeCode) } }
+                                Group { if clair { TextField("Obligatoire", text: $motDePasse) } else { SecureField(parti > 0 ? String(repeating: "•", count: parti) : "Obligatoire", text: $motDePasse).textContentType(.oneTimeCode) } }
                                     .multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled()
                             }
                             Button(clair ? "Cacher" : "Afficher", systemImage: clair ? "eye.slash" : "eye") { clair.toggle() }.labelStyle(.iconOnly).buttonStyle(.plain).frame(width: 40, height: 40)
@@ -255,7 +257,11 @@ struct FormulaireSource: View {
         .presentationDetents([.medium, .large]).preferredColorScheme(.dark)
     }
 
-    private var pret: Bool { forme == .xtream ? ![serveur, utilisateur, motDePasse].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty } : !lien.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var pret: Bool {
+        func rempli(_ s: String) -> Bool { !s.trimmingCharacters(in: .whitespaces).isEmpty }
+        if parti > 0 { return true }
+        return forme == .xtream ? rempli(serveur) && rempli(utilisateur) && rempli(motDePasse) : rempli(lien)
+    }
 
     private func champ(_ nom: String, _ t: Binding<String>, _ aide: String, _ clavier: UIKeyboardType = .default) -> some View {
         LabeledContent(nom) { TextField(aide, text: t).multilineTextAlignment(.trailing).keyboardType(clavier).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel(nom) }
@@ -263,9 +269,12 @@ struct FormulaireSource: View {
 
     private func valider() {
         func net(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if parti > 0 { return }
         if forme == .m3u { return envoyer(.m3u(lien: net(lien), guide: net(guide).isEmpty ? nil : net(guide))) }
         guard let s = nettoyerServeur(serveur) else { return erreur = ErreurSource.injoignable.localizedDescription }
-        envoyer(.xtream(serveur: s, utilisateur: net(utilisateur), motDePasse: net(motDePasse)))
+        let a = Acces.xtream(serveur: s, utilisateur: net(utilisateur), motDePasse: net(motDePasse))
+        (parti, motDePasse) = (motDePasse.count, "")
+        envoyer(a)
     }
 
     private func importer(_ u: URL) {

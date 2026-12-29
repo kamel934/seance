@@ -4,6 +4,8 @@ import UIKit
 /// Un morceau de la liste, sous son titre qui reste collé en haut.
 struct Tranche<L: Identifiable & Equatable>: Identifiable, Equatable where L.ID == String {
     let id: String
+    /// Ce que dit son titre, et combien il y a de choses dessous. Ils voyagent avec les lignes : iOS demande un titre quand il veut.
+    var nom = "", nombre = 0
     var lignes: [L]
 }
 
@@ -47,7 +49,7 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
         let t = Table(frame: .zero, style: .plain)
         (t.backgroundColor, t.separatorStyle, t.sectionHeaderTopPadding, t.keyboardDismissMode) = (.clear, .none, 0, .onDrag)
         (t.estimatedRowHeight, t.estimatedSectionHeaderHeight, t.estimatedSectionFooterHeight, t.sectionFooterHeight) = (0, 0, 0, 0)
-        (t.showsVerticalScrollIndicator, t.allowsSelection, t.contentInsetAdjustmentBehavior) = (indicateur, false, .always)
+        (t.allowsSelection, t.contentInsetAdjustmentBehavior) = (false, .always)
         // Un bouton posé dans une ligne ne doit jamais retenir le défilement.
         t.delaysContentTouches = true
         context.coordinator.brancher(t)
@@ -57,7 +59,9 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
     func updateUIView(_ t: UITableView, context: Context) {
         // Derrière le lecteur, ses milliers de lignes n’ont rien à dire à VoiceOver.
         t.accessibilityElementsHidden = context.environment.recouvert
+        t.showsVerticalScrollIndicator = indicateur
         context.coordinator.mettre(self, t, anime: context.transaction.animation != nil)
+        context.coordinator.recouverte = context.environment.recouvert
     }
 
     /// Une table qui prévient quand elle a trouvé sa taille.
@@ -77,6 +81,8 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
         private var enTete: (UIView & UIContentView)?
         /// Le saut du départ, refait tant que l’écran n’a pas fini de se poser.
         private var depart: (tranche: String, jusque: Date)?
+        /// Le lecteur est devant.
+        var recouverte = false { didSet { if oldValue, !recouverte { veillerAuTitre() } } }
 
         init(_ v: GrandeListe) { vue = v }
 
@@ -174,11 +180,22 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
             suivre(table)
         }
 
+        private func sectionEnHaut(_ t: UITableView) -> Int { t.indexPathForRow(at: CGPoint(x: 10, y: t.contentOffset.y + t.adjustedContentInset.top + 1))?.section ?? 0 }
+
+        /// Derrière le lecteur, iOS retire le titre collé, et ne le remet que si la table se repose une fois le lecteur parti. Rien ne dit quand : on y veille deux secondes, plus s’il manque encore.
+        private func veillerAuTitre(depuis debut: Date = Date()) {
+            let passe = Date().timeIntervalSince(debut)
+            guard let table, !recouverte, passe < 10 else { return }
+            let s = sectionEnHaut(table)
+            if hauteurCollee(s) > 1, table.headerView(forSection: s) == nil { table.setNeedsLayout() } else if passe > 2 { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.veillerAuTitre(depuis: debut) }
+        }
+
         private func suivre(_ t: UITableView) {
             guard !vue.tranches.isEmpty else { return }
             let haut = t.contentOffset.y + t.adjustedContentInset.top
             // Sous le titre collé : c’est la première ligne que l’on voit vraiment.
-            let section = t.indexPathForRow(at: CGPoint(x: 10, y: haut + 1))?.section ?? 0
+            let section = sectionEnHaut(t)
             // Tout en haut, on ne voit encore que l’en-tête de la page : c’est la première ligne qui compte.
             let ip = t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 6)) ?? t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 60)) ?? (haut <= t.rect(forSection: 0).minY ? IndexPath(row: 0, section: 0) : nil)
             guard let ip, vue.tranches.indices.contains(ip.section), vue.tranches[ip.section].lignes.indices.contains(ip.row) else { return }
