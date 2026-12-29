@@ -7,7 +7,6 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-    TARGETED_DEVICE_FAMILY: "1"
     MARKETING_VERSION: "2.0.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -24,6 +23,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.velvo.tv
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
     info:
       path: App/Info.plist
       properties:

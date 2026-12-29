@@ -36,7 +36,7 @@ jobs:
         run: |
           # Signée sur place : sans signature, le trousseau du simulateur refuse de garder les codes.
           xcodebuild build-for-testing -project Velvo.xcodeproj -scheme Velvo -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- > compilation.log 2>&1 \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
           grep -E 'warning:' compilation.log | grep -v appintents | sort -u | head -40
           tar -czf essais.tgz -C build/Build/Products .
@@ -124,7 +124,7 @@ jobs:
       - name: Compiler pour l’iPhone
         run: |
           xcodebuild -workspace Velvo.xcworkspace -scheme Velvo -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > compilation.log 2>&1 \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
           grep -E 'App/.*warning:' compilation.log | sort -u | head -40
       - name: Emballer
