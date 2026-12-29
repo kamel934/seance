@@ -80,38 +80,41 @@ struct Lecteur: View {
 
     /// Du haut de l’écran à la barre du bas, c’est toujours la même image : jamais recréée, la vidéo ne s’interrompt pas.
     private func scene(_ taille: CGSize, _ debout: Bool) -> some View {
-        let petit = modele.lecture.reduit
+        let petit = modele.lecture.enBas
         let p: CGFloat = debout ? chemin ?? (petit ? 1 : 0) : 0
         // Elle descend avec le doigt, et ne rapetisse vraiment qu’en arrivant.
         let fin: CGFloat = p * p, echelle: CGFloat = 1 - (1 - Barre.image / max(1, taille.width)) * fin
         let haut: CGFloat = (taille.width * 9 / 16).rounded(), course: CGFloat = max(1, taille.height - Barre.dessous - Barre.hauteur)
         let y: CGFloat = course * p + chute
-        // Le noir s’efface en chemin, la suite tout de suite, et la barre se montre à l’arrivée.
-        let noir = Double(1 - p), suite = Double(max(0, 1 - p * 1.7)), barre = Double(max(0.02, p * 4 - 3))
+        // Ce qui est écrit sous l’image disparaît d’abord, puis la page revient : leurs mots ne se mêlent pas. À l’arrivée, la barre se montre et l’image en prend les coins.
+        let arrivee: CGFloat = max(0, p * 4 - 3), noir = Double(1 - fin), suite = Double(max(0, 1 - p * 3))
         return ZStack(alignment: .topLeading) {
             // Plus grand que l’écran : pendant qu’il monte ou descend, iOS ne sait plus quelles marges lui faire couvrir.
             Color.black.padding(-200).opacity(noir).allowsHitTesting(!petit)
             if debout, p < 1 {
                 SousImage(panneau: $panneau).padding(.top, haut)
                     .offset(y: course * p).opacity(suite).allowsHitTesting(p == 0)
-                    .transition(AnyTransition.offset(y: course).combined(with: .opacity))
+                    .transition(AnyTransition.offset(y: course).combined(with: Self.suiteApres))
             }
             if debout, p > 0 {
                 BarreReduite(enchaine: !sansSuite)
                     .frame(width: max(0, taille.width - 2 * Barre.bord), height: Barre.hauteur)
-                    .offset(x: Barre.bord, y: y).opacity(barre)
+                    .offset(x: Barre.bord, y: y).opacity(Double(max(0.02, arrivee)))
                     .allowsHitTesting(petit).simultaneousGesture(lever(course))
             }
-            ecran(debout, p, arrondi: petit && chemin == nil ? Barre.rayon / echelle : 0)
+            ecran(debout, p, arrondi: Barre.rayon / echelle * arrivee)
                 .frame(width: debout ? taille.width : nil, height: debout ? haut : nil)
                 .scaleEffect(echelle, anchor: .topLeading).offset(x: Barre.bord * fin, y: y)
                 .allowsHitTesting(!petit).simultaneousGesture(tirer(course), isEnabled: debout && !petit)
         }
     }
 
+    /// Quand l’image remonte, la suite attend que le noir ait couvert la page.
+    private static let suiteApres = AnyTransition.asymmetric(insertion: AnyTransition.opacity.animation(.easeOut(duration: 0.22).delay(0.14)), removal: AnyTransition.opacity.animation(.easeOut(duration: 0.1)))
+
     /// L’image, et tout ce qui se pose dessus. `p` : de 0, en haut, à 1, rangée en bas.
     private func ecran(_ debout: Bool, _ p: CGFloat, arrondi: CGFloat) -> some View {
-        let l = modele.lecture, s = l.seance, petit = l.reduit, bords: Edge.Set = debout ? [] : .all
+        let l = modele.lecture, s = l.seance, petit = l.enBas, bords: Edge.Set = debout ? [] : .all
         let ouvert = debout ? nil : panneau, vues = Double(max(0, 1 - p * 5))
         return ZStack {
             Group { if s.essai?.moteur == .vlc { VueVLC(pilote: l.vlc, remplir: remplir && !debout, arrondi: arrondi) } else { VueApple(pilote: l.apple, remplir: remplir && !debout, arrondi: arrondi) } }.ignoresSafeArea(edges: bords)
@@ -123,7 +126,7 @@ struct Lecteur: View {
                 if s.phase == .panne, let p = s.panne { PanneLecture(p: p, debout: debout) }
             }
             // Rangée en bas, le compte à rebours continue sans se montrer.
-            if s.phase == .fin, let r = s.media?.suivant, !sansSuite { Suivant(r: r, debout: debout) { l.passerAuSuivant() } arreter: { withAnimation { sansSuite = true } }.opacity(petit ? 0 : 1) }
+            if s.phase == .fin, let r = s.media?.suivant, !sansSuite { Suivant(r: r, debout: debout) { l.passerAuSuivant() } arreter: { withAnimation { sansSuite = true } }.opacity(petit ? 0 : 1).accessibilityHidden(petit) }
             if !petit, ouvert == nil, visibles || s.phase == .panne { Commandes(debout: debout, panneau: $panneau, televiseurs: $televiseurs, glisse: $glisse, remplir: $remplir, toucher: retarder).opacity(vues).transition(.opacity) }
             if let ouvert { volet(ouvert) }
             if l.sEnVa { Color.black.ignoresSafeArea() }
@@ -172,7 +175,7 @@ struct Lecteur: View {
                 lacher()
                 if y > 45 || (y > 0 && vite > 500) {
                     withAnimation(.easeOut(duration: 0.22)) { chute = 140 }
-                    return l.arreter()
+                    return l.retirer()
                 }
                 if y < 0, vite < -500 || (vite < 200 && -y > course * 0.2) { l.agrandir() }
                 withAnimation(Lecture.mouvement) { (chemin, chute) = (nil, 0) }
@@ -532,7 +535,7 @@ private struct BarreReduite: View {
                 .frame(width: 46).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .accessibilityLabel(s.phase == .panne ? "Réessayer" : s.phase == .fin ? "Revoir" : s.joue ? "Pause" : "Lecture")
-            Button { l.appui(l.arreter) } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 46).frame(maxHeight: .infinity).contentShape(.rect) }
+            Button { l.appui(l.retirer) } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 46).frame(maxHeight: .infinity).contentShape(.rect) }
                 .accessibilityLabel("Arrêter la vidéo")
         }
         .buttonStyle(.plain).foregroundStyle(.white).dynamicTypeSize(...DynamicTypeSize.xxLarge)

@@ -370,7 +370,7 @@ extension UIView {
     func arrondirAGauche(_ r: CGFloat) {
         if layer.cornerRadius == r { return }
         layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
-        (layer.cornerRadius, layer.cornerCurve, layer.masksToBounds) = (r, .continuous, r > 0)
+        (layer.cornerRadius, layer.cornerCurve, layer.masksToBounds) = (r, .continuous, true)
     }
 }
 

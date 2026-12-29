@@ -72,7 +72,15 @@ import XCTest
     }
     /// Le premier bouton dont le nom commence ainsi.
     private func commence(_ texte: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", texte)).firstMatch }
-    private func onglet(_ nom: String) { toucher(a.tabBars.buttons[nom].firstMatch, "onglet \(nom)", 20) }
+    private func onglet(_ nom: String) {
+        // Sous iOS 26, la recherche replie les onglets en un seul bouton, celui d’où l’on vient.
+        let replies = a.tabBars.buttons.matching(NSPredicate(format: "value == %@", "Condensé")).firstMatch
+        if !a.tabBars.buttons[nom].firstMatch.exists, replies.exists {
+            toucher(replies, "onglets repliés")
+            attendre(1)
+        }
+        toucher(a.tabBars.buttons[nom].firstMatch, "onglet \(nom)", 20)
+    }
     private func point(_ x: Double, _ y: Double) -> XCUICoordinate { a.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
     private var video: XCUIElement { a.descendants(matching: .any)["video"].firstMatch }
     private func retour(ligne: UInt = #line) {
@@ -967,11 +975,23 @@ import XCTest
         rangerEnBas("la deuxième fois")
         glisser(0.872, 0.4)
         sens(false, "la barre tirée vers le haut")
-        rangerEnBas("la troisième fois")
+        // Sans les commandes, le doigt tient l’image elle-même. Un coup sec suffit.
+        sansCommandes()
+        video.swipeDown(velocity: .fast)
+        rangee("le coup sec")
+        toucher(barre, "la barre")
+        sens(false, "la barre touchée, de nouveau")
+        sansCommandes()
+        glisser(0.195, 0.6)
+        rangee("l’image sans ses commandes")
         glisser(0.872, 0.96, vitesse: 500)
         XCTAssertTrue(barre.waitForNonExistence(timeout: 8), "la barre reste là")
         XCTAssertFalse(video.exists, "le lecteur s’est rouvert")
         photo("146-rangee-arretee", apres: 1)
+        // Plus rien n’est rangé : la vidéo suivante s’ouvre comme le veut le réglage.
+        toucher(bouton("1, UNE"), "une chaîne, après l’arrêt")
+        sens(true, "la chaîne d’après")
+        fermerLecteur()
     }
 
     /// Un film lu par VLC, puis un épisode : rangés en bas, ils avancent, et l’épisode suivant s’enchaîne sans rouvrir le lecteur.

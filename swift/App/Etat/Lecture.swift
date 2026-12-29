@@ -17,6 +17,8 @@ import VelvoCoeur
     private(set) var pleinEcran = false
     /// Debout, on l’a tiré vers le bas : la vidéo continue dans une barre, et l’appli est libre.
     private(set) var reduit = false
+    /// Où il se dessine, en grand ou dans sa barre. Il s’efface là où il est : arrêtée en bas, la vidéo ne remonte pas.
+    private(set) var enBas = false
     /// Il cache les pages depuis un moment : elles n’ont plus à se dessiner.
     private(set) var couvre = false
     @ObservationIgnored private var couverture: Task<Void, Never>?
@@ -132,7 +134,8 @@ import VelvoCoeur
     func reprendre(_ r: Repere) async { if let m = await modele.media(cle: r.cle) { lancer(m) } }
 
     var suivant: Media? { seance.media.flatMap(modele.mediaSuivant) }
-    func passerAuSuivant() { if let m = suivant { lancer(m, montrer: false) } }
+    /// Le compte à rebours peut finir juste quand on arrête tout : il n’y a alors plus rien à enchaîner.
+    func passerAuSuivant() { if pleinEcran || reduit || enPetit, let m = suivant { lancer(m, montrer: false) } }
 
     /// Referme le lecteur ; l’image peut continuer dans sa petite fenêtre.
     func fermer() {
@@ -158,7 +161,7 @@ import VelvoCoeur
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         // Couché, l’écran tourne aussitôt : le noir le précède de peu.
-        withAnimation(reduit ? Self.mouvement : couche ? .easeOut(duration: 0.15) : .smooth(duration: 0.35)) { (sEnVa, pleinEcran, reduit) = (false, true, false) }
+        withAnimation(reduit ? Self.mouvement : couche ? .easeOut(duration: 0.15) : .smooth(duration: 0.35)) { (sEnVa, pleinEcran, reduit, enBas) = (false, true, false, false) }
         couvrir(true)
     }
 
@@ -174,9 +177,20 @@ import VelvoCoeur
     func reduire() {
         guard pleinEcran, !couche, !sEnVa else { return }
         couvrir(false)
-        withAnimation(Self.mouvement) { (pleinEcran, reduit) = (false, true) }
+        withAnimation(Self.mouvement) { (pleinEcran, reduit, enBas) = (false, true, true) }
     }
     func agrandir() { if reduit { ouvrirPleinEcran() } }
+    /// La croix de la barre, ou un glissé vers le bas : l’image s’efface avec sa barre, et la vidéo s’arrête ensuite. Sinon, elle s’éteindrait d’abord.
+    func retirer() {
+        guard reduit else { return }
+        let m = seance.media
+        withAnimation(.easeOut(duration: 0.22)) { reduit = false }
+        Task {
+            try? await Task.sleep(for: .milliseconds(240))
+            // Une autre a pu être choisie entre-temps.
+            if !pleinEcran, !reduit, !enPetit, seance.media == m { arreter() }
+        }
+    }
     /// Les pages réapparaissent dès que l’image bouge ; elles s’effacent une fois le lecteur bien en place.
     func couvrir(_ oui: Bool) {
         couverture?.cancel()

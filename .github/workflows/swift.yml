@@ -78,7 +78,7 @@ jobs:
       matrix:
         include:
           - { partie: rangee, essais: test2Connexion testArrierePlan testReduireFilms, film: testReduire }
-          - { partie: sous-ios26-rangee, essais: test2Connexion testReduire testReduireFilms testArrierePlan, ios: '26' }
+          - { partie: sous-ios26-rangee, essais: test2Connexion testReduire testArrierePlan, film: testReduireFilms, ios: '26' }
           - { partie: accueil, essais: test1MauvaisCodes test2Connexion test3Accueil test8Pages testRevoir }
           - { partie: direct, essais: test2Connexion test4Direct test5Lecteur }
           - { partie: films, essais: test2Connexion test6Films test7Film testSerie testGroupes }
