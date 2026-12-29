@@ -244,11 +244,12 @@ import XCTest
         XCTAssertFalse(parVlc(), "VLC a pris le relais")
         fermerLecteur()
     }
-    /// Attend la première image et dit au bout de combien de temps elle est venue. Les machines d’essai se figent parfois plus de dix secondes : l’appli n’a pas à en répondre.
+    /// Attend la première image et dit au bout de combien de temps elle est venue. Les machines d’essai se figent parfois plus de vingt secondes, serveur compris : l’appli n’a pas à en répondre.
     private func depart(_ quoi: String, _ delai: Double = 90, ligne: UInt = #line) {
         let debut = Date()
         // Le lecteur s’ouvre couché : avant cela, c’est encore la page que l’on voit.
-        while !(a.frame.width > a.frame.height && image), Date().timeIntervalSince(debut) < delai { attendre(0.5) }
+        // Une photo toutes les deux secondes : davantage chargerait encore la machine.
+        while !(a.frame.width > a.frame.height && image), Date().timeIntervalSince(debut) < delai { attendre(2) }
         XCTAssertTrue(image, "\(quoi) ne part pas", line: ligne)
         print("MESURE \(quoi) : image au bout de \(Int(Date().timeIntervalSince(debut))) s")
     }
@@ -297,7 +298,9 @@ import XCTest
         champ.typeText("dernier mer\n")
         guard toucher(bouton("Le Dernier Méridien"), "Le Dernier Méridien") else { return }
         attendre(2)
-        toucher(a.buttons["Lecture"].firstMatch, "lecture")
+        // À la seconde chance, il est peut-être déjà commencé.
+        let deja = a.buttons["Reprendre"].firstMatch
+        toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
         depart("le film avec VLC")
         photo("73-vlc-film", apres: 2)
         commandes()
