@@ -3,7 +3,7 @@
 Chaînes en direct, films et séries sur iPhone, depuis un compte Xtream Codes, un lien M3U ou un fichier.
 De « velours », celui des fauteuils et des rideaux de cinéma.
 
-L’appli est écrite en Swift, pour iOS 26. Elle se trouve dans `swift/`.
+L’appli est écrite en Swift 6.4 avec le SDK d’iOS 27, et s’ouvre dès iOS 26. Elle se trouve dans `swift/`.
 La première version, en Expo, reste dans `src/` : ses règles servent de référence aux essais.
 
 ## L’installer
@@ -12,16 +12,17 @@ Chaque envoi sur la branche `swift` compile l’appli sur un Mac de GitHub (`.gi
 Le fichier `Velvo.ipa` obtenu n’est pas signé : il se signe avec un certificat développeur, puis s’installe.
 Sans abonnement développeur, l’installation est à refaire tous les 7 jours.
 
-Sur un Mac, avec Xcode 26 :
+Sur un Mac, avec Xcode 27.3 :
 
 ```sh
 cd swift
-brew install xcodegen cocoapods
-xcodegen generate && pod install
-open Velvo.xcworkspace
+brew install xcodegen
+xcodebuild -downloadComponent MetalToolchain
+xcodegen generate
+open Velvo.xcodeproj
 ```
 
-Sans `pod install`, l’appli se compile aussi, sans VLC ni Chromecast : ouvrir alors `Velvo.xcodeproj`.
+VLC et le module Chromecast de Google arrivent tout seuls, par Swift Package Manager.
 
 ## Fiches détaillées
 
