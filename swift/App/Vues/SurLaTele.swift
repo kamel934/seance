@@ -180,7 +180,7 @@ struct Telecommande: View {
             Button { t.basculer() } label: {
                 ZStack {
                     Circle().fill(.white)
-                    if t.phase == .chargement { ProgressView().tint(Teinte.encre) } else { Image(systemName: t.phase == .panne ? "arrow.clockwise" : t.joue ? "pause.fill" : "play.fill").font(.system(size: 32, weight: .medium)).foregroundStyle(Teinte.encre).contentTransition(.symbolEffect(.replace)) }
+                    if t.phase == .chargement { ProgressView().tint(Teinte.encre) } else { Image(systemName: t.phase == .panne ? "arrow.clockwise" : t.joue ? "pause.fill" : "play.fill").font(.system(size: 32, weight: .medium)).foregroundStyle(Teinte.encre).contentTransition(.identity) }
                 }
                 .frame(width: 80, height: 80)
             }

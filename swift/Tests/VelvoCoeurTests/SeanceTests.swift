@@ -252,3 +252,15 @@ import Testing
     for p in 41...50 { b.temps(Double(p)) }
     #expect(b.montres.last == "film:x-b, film:x-a sans image")
 }
+
+/// Une pause courte reprend où elle était ; une longue mène là où en est la chaîne.
+@MainActor @Test(arguments: [10.0, 90]) func unDirectNAttendPasLongtemps(pause: Double) {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "direct:1", genre: .direct, titre: "Une"))
+    b.temps(1)
+    b.seance.basculer()
+    b.t += pause
+    b.seance.basculer()
+    #expect(b.seance.joue)
+    #expect(b.apple.ordres.last == (pause > 30 ? "charger direct:1-a à 0" : "lire"))
+}

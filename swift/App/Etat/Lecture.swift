@@ -35,7 +35,7 @@ import VelvoCoeur
             langues: { [unowned self] in modele.prefs.languesLecture },
             retenir: { [unowned self] in modele.prefs.languesLecture = $0 },
             patience: Self.patience))
-        derangements = Derangements(s)
+        derangements = Derangements(s) { [unowned self] in enPetit }
         return s
     }
     /// Un iPhone simulé n’a pas de carte graphique : une vidéo met bien plus longtemps à y démarrer.
@@ -65,7 +65,7 @@ import VelvoCoeur
             return
         }
         ecranVerrouille.activer()
-        brancherPetite()
+        brancher()
         if !m.memeLecture(seance.media) || seance.phase == .panne || seance.phase == .repos { seance.ouvrir(m) }
         ouvrirPleinEcran()
     }
@@ -133,10 +133,10 @@ import VelvoCoeur
     }
 
     /// La petite fenêtre : on y revient d’un geste, et la fermer arrête la vidéo.
-    private func brancherPetite() {
+    private func brancher() {
         let rouvrir = { [unowned self] in if seance.media != nil { ouvrirPleinEcran() } }
         let ferme = { [unowned self] in if !pleinEcran || sEnVa { arreter() } }
-        (apple.rouvrir, apple.ferme, vlc.rouvrir, vlc.ferme) = (rouvrir, ferme, rouvrir, ferme)
+        (apple.rouvrir, apple.ferme, vlc.rouvrir, vlc.ferme, apple.vlc) = (rouvrir, ferme, rouvrir, ferme, vlc)
     }
     var enPetit: Bool { apple.enPetit || vlc.enPetit }
     func rapetisser() {

@@ -56,12 +56,19 @@ final class PiloteVLC: Pilote {
         (l.delegate, l.drawable, l.media, l.timeChangeUpdateInterval) = (o, dessin, m, 0.5)
         (lecteur, oreille, veut) = (l, o, true)
         remplir(plein)
-        // Beaucoup d’abonnements n’ouvrent qu’une connexion à la fois : l’ancienne se ferme d’abord.
-        Task { [partants] in
-            let partis: Bool = await withCheckedContinuation { suite in DispatchQueue.global(qos: .userInitiated).async { suite.resume(returning: partants.wait(timeout: .now() + 4) == .success) } }
-            if !partis { self.partants = DispatchGroup() }
+        Task {
+            await partir()
             if o === oreille, veut { lecteur?.play() }
         }
+    }
+
+    /// Une vidéo que l’on vient de quitter s’arrête encore.
+    var part: Bool { partants.wait(timeout: .now()) == .timedOut }
+    /// Attend qu’elle soit arrêtée et sa connexion fermée : beaucoup d’abonnements n’en ouvrent qu’une à la fois.
+    func partir() async {
+        let ceux = partants
+        let partis: Bool = await withCheckedContinuation { suite in DispatchQueue.global(qos: .userInitiated).async { suite.resume(returning: ceux.wait(timeout: .now() + 4) == .success) } }
+        if !partis, ceux === partants { partants = DispatchGroup() }
     }
 
     func lire() {
@@ -211,6 +218,8 @@ private final class Oreille: NSObject, VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerLengthChanged(_ ms: Int64) { dire { $0.longueur(ms) } }
     nonisolated func mediaPlayerTrackAdded(_: String, with _: VLCMedia.TrackType) { dire { $0.direPistes() } }
     nonisolated func mediaPlayerTrackRemoved(_: String, with _: VLCMedia.TrackType) { dire { $0.direPistes() } }
+    /// Une chaîne n’annonce la taille de son image qu’une fois la première décodée.
+    nonisolated func mediaPlayerTrackUpdated(_: String, with _: VLCMedia.TrackType) { dire { $0.direPistes() } }
     nonisolated func mediaPlayerTrackSelected(_: VLCMedia.TrackType, selectedId _: String, unselectedId _: String) { dire { $0.direPistes() } }
 }
 
@@ -311,8 +320,9 @@ final class PiloteVLC: Pilote {
     private let signaler: (Signal) -> Void
     var rouvrir: () -> Void = {}
     var ferme: () -> Void = {}
-    let enPetit = false
+    let enPetit = false, part = false
     init(_ s: @escaping (Signal) -> Void) { signaler = s }
+    func partir() async {}
     func charger(_: Essai, depart _: Double) { DispatchQueue.main.async { self.signaler(.erreur) } }
     func lire() {}
     func pause() {}

@@ -355,14 +355,14 @@ struct ChoixVersion: View {
     @Environment(\.dismiss) private var fermer
 
     var body: some View {
-        let actuelle = modele.versionChoisie(cle, versions) ?? versions.first
+        let actuelle = modele.versionChoisie(cle, versions) ?? versions.first, l = versions.distinctes
         NavigationStack {
             List {
-                ForEach(versions.distinctes, id: \.signature) { v in
+                ForEach(l, id: \.signature) { v in
                     Button {
                         modele.prefs.versions[cle] = v.signature
                         fermer()
-                    } label: { LigneVersion(v: v, active: v.signature == actuelle?.signature) }
+                    } label: { LigneVersion(v: v, active: v.signature == actuelle?.signature, memeLangue: l.memeLangue) }
                     .listRowBackground(Color.white.opacity(0.07))
                 }
             }
@@ -377,13 +377,15 @@ struct ChoixVersion: View {
 struct LigneVersion: View {
     let v: Version
     let active: Bool
+    /// Toutes parlent la même langue : l’image, qui les distingue, vient d’abord.
+    let memeLangue: Bool
     var body: some View {
-        let d = v.description
+        let d = v.description, format = v.ext?.uppercased() ?? ""
+        let mots = (memeLangue ? [d.image, d.langue, format] : [d.langue, d.image, format]).filter { !$0.isEmpty }
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(d.langue.isEmpty ? d.image : d.langue).font(.velvo(17, .demi))
-                let detail = [d.langue.isEmpty ? "" : d.image, v.ext?.uppercased() ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
-                if !detail.isEmpty { Text(detail).font(.velvo(14)).foregroundStyle(Teinte.secondaire) }
+                Text(mots[0]).font(.velvo(17, .demi))
+                if mots.count > 1 { Text(mots.dropFirst().joined(separator: ", ")).font(.velvo(14)).foregroundStyle(Teinte.secondaire) }
             }
             Spacer()
             if active { Image(systemName: "checkmark").font(.system(size: 16, weight: .bold)) }

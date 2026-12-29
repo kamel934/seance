@@ -21,3 +21,28 @@ private struct Cas: Decodable { var brut: String, serveur: String?, lien: AccesR
     }
     comparer(ecarts, sur: cas.count, "sources")
 }
+
+/// Un serveur qui n’ouvre qu’à VLC ; « ferme.tv » n’ouvre à personne.
+private final class Videur: URLProtocol {
+    override class func canInit(with _: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for r: URLRequest) -> URLRequest { r }
+    override func startLoading() {
+        guard let u = request.url else { return }
+        let ouvre = u.host() != "ferme.tv" && request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("VLC/") == true
+        if let r = HTTPURLResponse(url: u, statusCode: ouvre ? 200 : 403, httpVersion: nil, headerFields: nil) { client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed) }
+        client?.urlProtocol(self, didLoad: Data((ouvre ? "entre" : "non").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Test func unServeurQuiNOuvreQuAVlcOuvreAussiAVelvo() async throws {
+    let c = URLSessionConfiguration.ephemeral
+    c.protocolClasses = [Videur.self]
+    let r = Reseau(session: URLSession(configuration: c))
+    for _ in 1...2 {
+        let d = try await r.donnees("http://mefiant.tv/player_api.php")
+        #expect(d == Data("entre".utf8))
+    }
+    await #expect(throws: ErreurSource.refuse) { try await r.donnees("http://ferme.tv/player_api.php") }
+}

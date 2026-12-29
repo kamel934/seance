@@ -140,11 +140,11 @@ private struct Ligne: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                if etat == .attente { ProgressView().tint(.white) } else {
-                    Image(systemName: etat == .fait ? "checkmark.circle.fill" : "circle").font(.system(size: 24)).foregroundStyle(etat == .fait ? .white : .white.opacity(0.4)).contentTransition(.symbolEffect(.replace))
-                }
+                if etat == .attente { ProgressView().tint(.white) }
+                Image(systemName: "circle").opacity(etat == .vide ? 0.4 : 0)
+                Image(systemName: "checkmark.circle.fill").opacity(etat == .fait ? 1 : 0).scaleEffect(etat == .fait ? 1 : 0.4)
             }
-            .frame(width: 28, height: 28)
+            .font(.system(size: 24)).foregroundStyle(.white).frame(width: 28, height: 28).animation(.snappy, value: etat).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(nom).font(.velvo(14)).foregroundStyle(.white.opacity(0.78))
                 Text(valeur).font(.velvo(18, .demi)).lineLimit(1).truncationMode(.middle).contentTransition(.opacity)
@@ -153,7 +153,7 @@ private struct Ligne: View {
         }
         .frame(minHeight: 46).opacity(la ? 1 : 0).offset(y: la ? 0 : 14)
         .onAppear { withAnimation(.smooth(duration: 0.5).delay(retard)) { la = true } }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .combine).accessibilityValue(etat == .fait ? "Fait" : etat == .attente ? "En cours" : "")
     }
 }
 

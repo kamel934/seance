@@ -5,7 +5,7 @@ import MediaPlayer
 import SwiftUI
 import VelvoCoeur
 
-/// Le son sort même quand l’iPhone est en silencieux, et continue écran éteint.
+/// Le son sort même quand l’iPhone est en silencieux.
 enum SessionSon {
     /// L’iPhone met parfois un moment à donner ou à reprendre le son : l’écran n’a pas à l’attendre.
     private static let file = DispatchQueue(label: "app.velvo.son", qos: .userInitiated)
@@ -20,22 +20,46 @@ enum SessionSon {
     static func fermer() { file.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } }
 }
 
-/// Un appel, une alarme, des écouteurs que l’on débranche : la vidéo s’arrête d’elle-même.
+/// Un appel, une alarme, des écouteurs que l’on débranche, l’écran que l’on éteint : la vidéo s’arrête d’elle-même.
 final class Derangements {
     private var suivis: Set<AnyCancellable> = []
+    /// On a quitté l’appli, ou éteint l’écran, en pleine vidéo.
+    private var quittee = false
 
-    init(_ seance: Seance) {
+    init(_ seance: Seance, enPetit: @escaping () -> Bool) {
         let n = NotificationCenter.default
         n.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak seance] m in
-            guard let brut = m.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
-            if AVAudioSession.InterruptionType(rawValue: brut) == .began { return seance?.interrompre() ?? () }
-            let suite = AVAudioSession.InterruptionOptions(rawValue: m.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-            seance?.finInterruption(reprendre: suite.contains(.shouldResume))
+            guard let seance, let brut = m.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            if AVAudioSession.InterruptionType(rawValue: brut) == .began { return seance.interrompre() }
+            let propose = AVAudioSession.InterruptionOptions(rawValue: m.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume)
+            Task {
+                // Après un appel, l’appli met un instant à revenir à l’écran. Si l’on est parti ailleurs, la vidéo attend.
+                try? await Task.sleep(for: .seconds(1))
+                seance.finInterruption(reprendre: propose && (UIApplication.shared.applicationState != .background || enPetit()))
+            }
         }.store(in: &suivis)
         // Sans cela, le son passerait d’un coup sur le haut-parleur.
         n.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak seance] m in
             guard let brut = m.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt, let seance, seance.joue else { return }
             if AVAudioSession.RouteChangeReason(rawValue: brut) == .oldDeviceUnavailable { seance.basculer() }
+        }.store(in: &suivis)
+        // « Lecture », sur l’écran verrouillé, la reprend pour qui veut seulement l’écouter. Une radio, une télé, la petite fenêtre continuent.
+        n.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self, weak seance] _ in
+            guard let self, let seance, seance.joue, seance.image != nil, !seance.surTele else { return }
+            quittee = true
+            let appli = UIApplication.shared, sursis = appli.beginBackgroundTask(expirationHandler: nil)
+            Task {
+                // La petite fenêtre met un instant à s’ouvrir.
+                try? await Task.sleep(for: .seconds(2))
+                if enPetit() { quittee = false } else if quittee, seance.joue { seance.basculer() }
+                appli.endBackgroundTask(sursis)
+            }
+        }.store(in: &suivis)
+        // Au retour, un film attend qu’on le relance ; une chaîne, elle, a continué.
+        n.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self, weak seance] _ in
+            guard let self, quittee else { return }
+            quittee = false
+            if let seance, seance.enDirect, !seance.joue { seance.versDirect() }
         }.store(in: &suivis)
         #if DEBUG
         if let f = ProcessInfo.processInfo.environment["VELVO_ARRIVE"] { Self.imiter(f) }
@@ -82,6 +106,9 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     private var pauseLongue: Task<Void, Never>?
     private var teleFinie: Task<Void, Never>?
     private var groupes: (audio: AVMediaSelectionGroup?, textes: AVMediaSelectionGroup?)
+    /// Il s’arrête parfois encore quand on passe de lui à nous.
+    weak var vlc: PiloteVLC?
+    private var attente: Task<Void, Never>?
     /// Appelé quand l’utilisateur rouvre l’appli depuis la petite fenêtre, et quand il la ferme.
     var rouvrir: () -> Void = {}
     var ferme: () -> Void = {}
@@ -104,7 +131,6 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     func charger(_ e: Essai, depart: Double) {
         vider(garderPetite: true)
         guard let u = URL(string: e.adresse) else { return signaler(.erreur) }
-        SessionSon.ouvrir()
         self.depart = depart
         (veut, noir) = (true, 0)
         let i = AVPlayerItem(asset: AVURLAsset(url: u, options: e.entetes.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": e.entetes]))
@@ -116,9 +142,19 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         n.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.signaler(.fin) }.store(in: &parVideo)
         n.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.signaler(.erreur) }.store(in: &parVideo)
         n.publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.direPistes() }.store(in: &parVideo)
+        guard let vlc, vlc.part else { return demarrer(i) }
+        // En s’arrêtant, VLC coupe le son de toute l’appli.
+        attente = Task {
+            await vlc.partir()
+            if !Task.isCancelled { demarrer(i) }
+        }
+    }
+    private func demarrer(_ i: AVPlayerItem) {
+        SessionSon.ouvrir()
         lecteur.replaceCurrentItem(with: i)
         lecteur.defaultRate = Float(voulue)
-        lecteur.play()
+        // Une pause a pu être demandée entre-temps.
+        if veut { lecteur.play() }
     }
 
     func lire() {
@@ -154,6 +190,7 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
 
     private func vider(garderPetite: Bool) {
         parVideo.removeAll()
+        attente?.cancel()
         pauseLongue?.cancel()
         (pret, veut, depart, groupes) = (false, false, 0, (nil, nil))
         if !garderPetite, petite?.isPictureInPictureActive == true { petite?.stopPictureInPicture() }

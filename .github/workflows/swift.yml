@@ -81,6 +81,10 @@ jobs:
           node-version: 24
       - name: Préparer l’iPhone simulé
         run: |
+          # Chez lui, il est toujours un peu plus de vingt heures : c’est le soir que l’on regarde la télé.
+          D=$(( (20 - 10#$(date -u +%H) + 36) % 24 - 12 ))
+          sudo ln -sf "/var/db/timezone/zoneinfo/$(printf 'Etc/GMT%+d' $((-D)))" /etc/localtime
+          date
           # Le service des simulateurs met parfois un moment à lister ses iPhone.
           for i in $(seq 12); do
             UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-26")) | .value[] | select(.name == "iPhone 17 Pro Max")][0].udid // empty')
@@ -113,7 +117,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/photos" produits && tar -xzf essais.tgz -C produits
           nohup node faux-serveur/serveur.ts 8123 300 monde > "$RUNNER_TEMP/serveur.log" 2>&1 &
           xcrun simctl bootstatus "$UDID" -b > /dev/null
-          xcrun simctl status_bar "$UDID" override --time 21:34 --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl status_bar "$UDID" override --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState discharging --batteryLevel 100
           curl -sf --retry 5 --retry-connrefused 'http://127.0.0.1:8123/player_api.php?username=demo&password=secret' > /dev/null
           curl -sf -o /dev/null http://127.0.0.1:8123/guide.xml.gz
           xcrun simctl spawn "$UDID" defaults read -g AppleLocale || true

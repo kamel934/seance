@@ -144,6 +144,8 @@ public struct Langues: Codable, Sendable, Equatable {
     @ObservationIgnored private var langueMise = (audio: false, textes: false)
     /// Un appel l’a mise en pause : elle repartira d’elle-même après.
     @ObservationIgnored private var coupee = false
+    /// Le début de la pause.
+    @ObservationIgnored private var arret = Date.distantPast
     /// Elle s’est arrêtée pendant une pause : rien ne repart avant qu’on le demande.
     @ObservationIgnored private var aRelancer = false
     /// Un refus du serveur a déjà eu son second tour.
@@ -188,7 +190,11 @@ public struct Langues: Codable, Sendable, Equatable {
             return lancer()
         }
         joue.toggle()
-        if joue { if aRelancer { lancer() } else { pilote?.lire() } } else {
+        if joue {
+            // Un direct n’attend pas : au bout d’une demi-minute, le serveur n’a souvent plus la suite.
+            if aRelancer || (enDirect && dehors.maintenant().timeIntervalSince(arret) > 30) { lancer() } else { pilote?.lire() }
+        } else {
+            arret = dehors.maintenant()
             pilote?.pause()
             noter()
         }
@@ -206,7 +212,7 @@ public struct Langues: Codable, Sendable, Equatable {
         guard coupee else { return }
         coupee = false
         if !reprendre || joue { return }
-        if enDirect { versDirect() } else { basculer() }
+        if enDirect, phase != .panne { versDirect() } else { basculer() }
     }
 
     public func reessayer() {
@@ -309,7 +315,10 @@ public struct Langues: Codable, Sendable, Equatable {
         case let .joue(oui):
             if oui == joue { return }
             joue = oui
-            if !oui { noter() }
+            if !oui {
+                arret = dehors.maintenant()
+                noter()
+            }
         case let .pistes(a, t):
             (audio, sousTitres) = (a, t)
             mettreLangues()

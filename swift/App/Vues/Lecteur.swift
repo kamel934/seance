@@ -218,7 +218,7 @@ private struct Commandes: View {
             if s.enDirect { cote("backward.end.fill", "Chaîne précédente") { l.zapper(-1) } } else { cote("gobackward.10", "Reculer de 10 secondes") { s.sauter(-10) } }
             Button { s.basculer(); toucher() } label: {
                 Group {
-                    if s.phase == .chargement, s.joue { ProgressView().controlSize(.large).tint(.white) } else { Image(systemName: s.phase == .fin ? "arrow.counterclockwise" : s.joue ? "pause.fill" : "play.fill").font(.system(size: 38, weight: .medium)).contentTransition(.symbolEffect(.replace)) }
+                    if s.phase == .chargement, s.joue { ProgressView().controlSize(.large).tint(.white) } else { Image(systemName: s.phase == .fin ? "arrow.counterclockwise" : s.joue ? "pause.fill" : "play.fill").font(.system(size: 38, weight: .medium)).contentTransition(.identity) }
                 }
                 .frame(width: 88, height: 88).contentShape(.circle)
             }
@@ -468,7 +468,7 @@ private struct VoletReglages: View {
                             Button {
                                 if let m = s.media { modele.prefs.versions[m.repere.map { $0.genre == .film ? $0.cle : "serie:\($0.id)" } ?? m.cle] = v.signature }
                                 s.changerVersion(v)
-                            } label: { LigneVersion(v: v, active: v.signature == actuelle) }.buttonStyle(.plain)
+                            } label: { LigneVersion(v: v, active: v.signature == actuelle, memeLangue: versions.memeLangue) }.buttonStyle(.plain)
                         }
                     }
                 }

@@ -32,6 +32,17 @@ nonisolated enum Fichiers {
         try? u.setResourceValues(v)
         return u
     }()
+    /// Faux avant le premier déverrouillage de l’iPhone : tout est là, mais rien ne s’ouvre.
+    static var lisibles: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["VELVO_VERROU"] != nil { return false }
+        #endif
+        let temoin = dossier.appending(path: "temoin")
+        if (try? Data(contentsOf: temoin)) != nil { return true }
+        if FileManager.default.fileExists(atPath: temoin.path(percentEncoded: false)) { return false }
+        try? Data("Velvo".utf8).write(to: temoin, options: .completeFileProtectionUntilFirstUserAuthentication)
+        return true
+    }
     static func lire<T: Decodable>(_ nom: String, _ type: T.Type) -> T? { (try? Data(contentsOf: dossier.appending(path: nom))).flatMap { try? JSONDecoder().decode(type, from: $0) } }
     static func ecrire(_ nom: String, _ x: some Encodable) { try? JSONEncoder().encode(x).write(to: dossier.appending(path: nom), options: .atomic) }
     static func effacer(_ nom: String) { try? FileManager.default.removeItem(at: dossier.appending(path: nom)) }

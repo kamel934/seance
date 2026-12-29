@@ -70,6 +70,8 @@ final class MagasinFichiers: NSObject, Magasin, URLSessionDownloadDelegate {
         var v = URLResourceValues()
         v.isExcludedFromBackup = true
         try? d.setResourceValues(v)
+        // La première version de Velvo rangeait ses films ailleurs. Celle-ci ne sait pas les lire : elle rend la place.
+        try? FileManager.default.removeItem(at: .documentsDirectory.appending(path: "telechargements"))
         return d
     }()
     private lazy var session: URLSession = {

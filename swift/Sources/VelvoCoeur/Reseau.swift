@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Une panne que l’on peut expliquer à l’écran.
 public enum ErreurSource: String, Error, LocalizedError, Sendable {
@@ -17,6 +18,9 @@ public enum ErreurSource: String, Error, LocalizedError, Sendable {
     }
 }
 
+/// Les serveurs qui n’ouvrent qu’aux lecteurs qu’ils connaissent : on s’y présente comme VLC.
+private let mefiants = Mutex<Set<String>>([])
+
 /// Téléchargements en mémoire ou sur disque. Une annulation ressort en `CancellationError`, toute autre panne en `ErreurSource`.
 public struct Reseau: Sendable {
     private let session: URLSession
@@ -27,8 +31,22 @@ public struct Reseau: Sendable {
     private func requete(_ adresse: String, _ delai: TimeInterval, _ entetes: [String: String]) throws -> URLRequest {
         guard let url = URL(string: adresse), url.host() != nil else { throw ErreurSource.injoignable }
         var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: delai)
+        if let h = url.host(), mefiants.withLock({ $0.contains(h) }) { r.setValue("VLC/3.0.21 LibVLC/3.0.21", forHTTPHeaderField: "User-Agent") }
         for (cle, valeur) in entetes { r.setValue(valeur, forHTTPHeaderField: cle) }
         return r
+    }
+
+    /// Refusée, la demande repart une fois au nom de VLC.
+    private func insister<T>(_ adresse: String, _ travail: () async throws -> T) async throws -> T {
+        let h = URL(string: adresse)?.host() ?? "", deja = mefiants.withLock { $0.contains(h) }
+        do { return try await traduire(travail) }
+        catch ErreurSource.refuse where !deja {
+            mefiants.withLock { _ = $0.insert(h) }
+            do { return try await traduire(travail) } catch {
+                mefiants.withLock { _ = $0.remove(h) }
+                throw error
+            }
+        }
     }
 
     private func traduire<T>(_ travail: () async throws -> T) async throws -> T {
@@ -43,14 +61,14 @@ public struct Reseau: Sendable {
     private func verifier(_ reponse: URLResponse) throws {
         switch (reponse as? HTTPURLResponse)?.statusCode ?? 200 {
         case 200..<300: return
-        case 401, 403: throw ErreurSource.refuse
         case 404: throw ErreurSource.illisible
+        case 400..<500: throw ErreurSource.refuse
         default: throw ErreurSource.injoignable
         }
     }
 
     public func donnees(_ adresse: String, delai: TimeInterval = 20, entetes: [String: String] = [:]) async throws -> Data {
-        try await traduire {
+        try await insister(adresse) {
             let (d, r) = try await session.data(for: requete(adresse, delai, entetes))
             try verifier(r)
             return d
@@ -68,7 +86,7 @@ public struct Reseau: Sendable {
 
     /// Le fichier reçu, à effacer après lecture : une liste peut dépasser cent mégaoctets.
     public func fichier(_ adresse: String, delai: TimeInterval = 60) async throws -> URL {
-        try await traduire {
+        try await insister(adresse) {
             let (url, r) = try await session.download(for: requete(adresse, delai, [:]))
             let garde = FileManager.default.temporaryDirectory.appending(path: "velvo-\(UUID().uuidString)")
             try FileManager.default.moveItem(at: url, to: garde)
@@ -82,7 +100,7 @@ public struct Reseau: Sendable {
 
     /// Les premiers octets d’une adresse, sans télécharger la suite.
     public func debut(_ adresse: String, octets: Int = 400, delai: TimeInterval = 60) async throws -> Data {
-        try await traduire {
+        try await insister(adresse) {
             let (flux, r) = try await session.bytes(for: requete(adresse, delai, [:]))
             defer { flux.task.cancel() }
             try verifier(r)

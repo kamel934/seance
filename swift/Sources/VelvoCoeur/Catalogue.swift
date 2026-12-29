@@ -471,6 +471,8 @@ extension [Version] {
         return first { $0.signature == choix } ?? first { $0.memeSansFormat(choix) }
     }
 
+    public var memeLangue: Bool { Set(map { $0.description.langue }).count < 2 }
+
     /// Les versions qui se distinguent vraiment : deux copies identiques n’en font qu’une.
     public var distinctes: [Version] {
         var vues: Set<String> = []

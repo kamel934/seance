@@ -3,27 +3,44 @@ import VelvoCoeur
 
 @main struct VelvoApp: App {
     @UIApplicationDelegateAdaptor private var delegue: DelegueAppli
-    @State private var modele = Modele()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
-            Racine().environment(modele).preferredColorScheme(.dark).tint(.white).font(.velvo(17))
+            Depart(delegue: delegue).preferredColorScheme(.dark).tint(.white).font(.velvo(17))
         }
-        .onChange(of: phase) {
-            if phase == .active { modele.rafraichir() } else {
-                modele.lecture.seance.noter()
-                modele.prefs.ecrire()
+        .onChange(of: phase, initial: true) { avant, ici in
+            if ici == .active { delegue.ouvrir().rafraichir() } else if avant != ici, let m = delegue.modele {
+                m.lecture.seance.noter()
+                m.prefs.ecrire()
             }
         }
     }
 }
 
-final class DelegueAppli: NSObject, UIApplicationDelegate {
+private struct Depart: View {
+    let delegue: DelegueAppli
+    var body: some View {
+        if let m = delegue.modele { Racine().environment(m) } else { Teinte.fond.ignoresSafeArea() }
+    }
+}
+
+@Observable final class DelegueAppli: NSObject, UIApplicationDelegate {
+    /// Absent tant que rien de ce que l’appli a gardé ne se laisse lire : iOS la prépare parfois avant le premier déverrouillage de l’iPhone. Elle se croirait neuve, et effacerait tout en l’enregistrant.
+    private(set) var modele: Modele?
     /// Le lecteur se regarde couché, tout le reste debout.
     static var paysage = false
 
+    @discardableResult func ouvrir() -> Modele {
+        if let modele { return modele }
+        let m = Modele()
+        modele = m
+        return m
+    }
+    func applicationProtectedDataDidBecomeAvailable(_: UIApplication) { ouvrir() }
+
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if Fichiers.lisibles { ouvrir() }
         if let f = UIFont(name: "InstrumentSans-SemiBold", size: 11) { for e in [UIControl.State.normal, .selected] { UITabBarItem.appearance().setTitleTextAttributes([.font: f], for: e) } }
         return true
     }

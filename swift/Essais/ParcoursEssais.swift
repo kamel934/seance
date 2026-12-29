@@ -9,7 +9,8 @@ import XCTest
 
     // MARK: Outils
 
-    private func ouvrir(remise: Bool = false) {
+    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone.
+    private func ouvrir(remise: Bool = false, verrou: Bool = false) {
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
@@ -18,7 +19,14 @@ import XCTest
         // Il écrit sinon plusieurs lignes de journal pour chaque élément qu’il regarde : trente secondes par question sur une longue liste.
         a.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
+        if verrou { a.launchEnvironment["VELVO_VERROU"] = "1" }
         a.launch()
+    }
+    private func quitterEtRevenir() {
+        XCUIDevice.shared.press(.home)
+        attendre(5)
+        a.activate()
+        attendre(2)
     }
     private static let arrivee = "/tmp/velvo-arrive"
     /// Ce qu’un iPhone simulé ne vit jamais : « appel », « raccroche », « debranche ».
@@ -287,7 +295,15 @@ import XCTest
         arrive("debranche")
         XCTAssertTrue(joue.waitForNonExistence(timeout: 12), "le film continue sans les écouteurs")
         toucher(a.buttons["Lecture"].firstMatch, "reprendre")
-        attendre(1)
+        XCTAssertTrue(joue.waitForExistence(timeout: 8), "le film ne repart pas")
+        // Appli quittée, écran éteint : une pause, et l’on retrouve sa place.
+        let place = minutage()
+        quitterEtRevenir()
+        XCTAssertTrue(joue.waitForNonExistence(timeout: 12), "le film continue en arrière-plan")
+        XCTAssertEqual(minutage(), place, accuracy: 20, "le film a perdu sa place")
+        photo("77-vlc-retour-en-pause")
+        toucher(a.buttons["Lecture"].firstMatch, "reprendre")
+        photo("77-vlc-retour-repart", apres: 3)
         a.descendants(matching: .any)["frise"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         attendre(3)
         XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
@@ -390,6 +406,8 @@ import XCTest
             point(0.2, 0.5).tap()
             attendre(vlc ? 5 : 2)
             XCTAssertEqual(parVlc(vlc ? 8 : 1.5), vlc, "le lecteur choisi n’a pas pris la suite")
+            commandes()
+            XCTAssertTrue(a.buttons["Pause"].firstMatch.waitForExistence(timeout: 10), "la chaîne ne joue plus avec le lecteur choisi")
         }
         commandes()
         if toucher(a.buttons["Sur la télé"].firstMatch, "sur la télé") {
@@ -398,6 +416,10 @@ import XCTest
             attendre(0.8)
         }
         XCTAssertFalse(parVlc(), "la chaîne n’est plus lue par le lecteur d’Apple")
+        // Appli quittée puis rouverte : la chaîne reprend d’elle-même.
+        quitterEtRevenir()
+        commandes()
+        XCTAssertTrue(a.buttons["Pause"].firstMatch.waitForExistence(timeout: 12), "la chaîne ne reprend pas au retour")
         point(0.5, 0.7).press(forDuration: 0.05, thenDragTo: point(0.5, 0.2))
         photo("26-lecteur-chaine-suivante", apres: 4)
         fermerLecteur()
@@ -556,7 +578,7 @@ import XCTest
     // MARK: Le reste
 
     func test8Pages() {
-        ouvrir()
+        ouvrir(verrou: true)
         accueilPret()
         toucher(a.buttons["Réglages"].firstMatch, "réglages")
         photo("50-reglages", apres: 1.5)
