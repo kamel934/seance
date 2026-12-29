@@ -89,10 +89,12 @@ public struct Langues: Codable, Sendable, Equatable {
         public var retenir: (Langues) -> Void
         public var maintenant: () -> Date
         public var dormir: (Double) async throws -> Void
+        /// Combien de fois plus longtemps attendre avant de croire une vidéo en panne.
+        public var patience: Double
 
-        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping @MainActor (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, montrer: @escaping (Media, Essai, [Echec]) -> Void = { _, _, _ in }, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping @MainActor (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, montrer: @escaping (Media, Essai, [Echec]) -> Void = { _, _, _ in }, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }, patience: Double = 1) {
             (self.pilote, self.essais, self.sonder, self.noter, self.montrer) = (pilote, essais, sonder, noter, montrer)
-            (self.langues, self.retenir, self.maintenant, self.dormir) = (langues, retenir, maintenant, dormir)
+            (self.langues, self.retenir, self.maintenant, self.dormir, self.patience) = (langues, retenir, maintenant, dormir, patience)
         }
     }
 
@@ -135,6 +137,7 @@ public struct Langues: Codable, Sendable, Equatable {
     @ObservationIgnored private var relance: Task<Void, Never>?
     @ObservationIgnored private var garde: Task<Void, Never>?
     @ObservationIgnored private var mouvement = Date.distantPast
+    @ObservationIgnored private var lanceLe = Date.distantPast
     @ObservationIgnored private var depuis: Date?
     @ObservationIgnored private var note = Date.distantPast
     @ObservationIgnored private var cible: (position: Double, jusque: Date)?
@@ -309,7 +312,7 @@ public struct Langues: Codable, Sendable, Equatable {
                 // Après une veille de l’iPhone, l’absence de mouvement ne veut rien dire.
                 if t.timeIntervalSince(dernier) > 5 || !self.joue { self.mouvement = t }
                 dernier = t
-                if t.timeIntervalSince(self.mouvement) > (self.enDirect ? 15 : 30) { return self.echouer() }
+                if t.timeIntervalSince(self.mouvement) > (self.enDirect ? 15 : 30) * dehors.patience { return self.echouer(lent: true) }
             }
         }
     }
@@ -326,18 +329,19 @@ public struct Langues: Codable, Sendable, Equatable {
         p.vitesse(vitesse)
         p.image(imageMax)
         p.charger(e, depart: enDirect ? 0 : position)
+        lanceLe = dehors.maintenant()
         surveiller()
     }
 
     /// Un flux qui marchait revient souvent de lui-même : on le relance, de moins en moins vite. Sinon, essai suivant.
-    private func echouer() {
+    private func echouer(lent: Bool = false) {
         arreter()
         var attente = 0.0
         if aLu, reprises < (enDirect ? 5 : 2) {
             attente = 0.5 * pow(2, Double(reprises))
             reprises += 1
         } else {
-            if let essai { echecs.append(Echec(essai)) }
+            if let essai { echecs.append(Echec(essai, lent: lent)) }
             (rang, reprises, aLu) = (rang + 1, 0, false)
             if rang >= liste.count { return renoncer() }
         }
@@ -400,7 +404,8 @@ public struct Langues: Codable, Sendable, Equatable {
             if t.timeIntervalSince(premiere) > 10 { reprises = 0 }
             if !tient, t.timeIntervalSince(premiere) > 5, let media, let essai {
                 tient = true
-                dehors.montrer(media, essai, echecs)
+                // Un lecteur qui a trop tardé n’est en cause que si le suivant, lui, est parti vite : sinon, c’est le réseau.
+                dehors.montrer(media, essai, premiere.timeIntervalSince(lanceLe) < 8 ? echecs : echecs.filter { !$0.lent })
             }
             if joue, phase == .chargement { phase = .lecture }
         }

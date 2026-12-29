@@ -60,7 +60,9 @@ public struct Echec: Sendable, Equatable {
     public var essai: Essai
     /// Le son passait, pas l’image : le lecteur ne connaît pas ce format.
     public var sansImage: Bool
-    public init(_ essai: Essai, sansImage: Bool = false) { (self.essai, self.sansImage) = (essai, sansImage) }
+    /// Rien n’est venu à temps, sans que le lecteur ait dit non.
+    public var lent: Bool
+    public init(_ essai: Essai, sansImage: Bool = false, lent: Bool = false) { (self.essai, self.sansImage, self.lent) = (essai, sansImage, lent) }
 }
 
 /// Ce que l’iPhone n’a pas su montrer lui-même et que VLC a ouvert : une chaîne en H.265, un fournisseur qui annonce le HLS sans le servir.

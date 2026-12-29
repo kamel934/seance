@@ -35,6 +35,7 @@ struct EnContinu: View {
             tranches: tranches, defilement: defilement, depart: depart, indicateur: !regle,
             hauteur: { l in switch l { case .chaine: agrandi(80); case .oeuvre: 122; case .tout: agrandi(64) } },
             hauteurTitre: { _ in agrandi(50) },
+            titreLu: { t in categories.first { $0.id == t.id }.map { "\($0.court.isEmpty ? $0.nom : $0.court), \(genre.compter($0.nombre))" } ?? "" },
             repere: \.categorie,
             cellule: { l in
                 Group {

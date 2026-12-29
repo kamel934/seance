@@ -24,6 +24,8 @@ import Testing
     var montres: [String] = []
     var langues = Langues()
     var code = 404
+    /// Le temps passe tout seul : la surveillance se déclenche.
+    var defile = false
     var seance: Seance!
 
     init() {
@@ -32,12 +34,17 @@ import Testing
             essais: { m in ["a", "b"].map { Essai(adresse: "\(m.cle)-\($0)", moteur: $0 == "a" ? .apple : .vlc, hls: false) } },
             sonder: { [self] _ in code },
             noter: { [self] _, p, _ in notes.append(p) },
-            montrer: { [self] _, e, echecs in montres.append(([e.adresse] + echecs.map { $0.essai.adresse + ($0.sansImage ? " sans image" : " en panne") }).joined(separator: ", ")) },
+            montrer: { [self] _, e, echecs in montres.append(([e.adresse] + echecs.map { $0.essai.adresse + ($0.sansImage ? " sans image" : $0.lent ? " trop lent" : " en panne") }).joined(separator: ", ")) },
             langues: { [self] in langues },
             retenir: { [self] in langues = $0 },
             maintenant: { [self] in t },
             // Les relances sont immédiates ; la surveillance d’une seconde, elle, ne se déclenche pas.
-            dormir: { if $0 == 1 { try await Task.sleep(for: .seconds(60)) } }
+            dormir: { [self] s in
+                guard s == 1 else { return }
+                if !defile { return try await Task.sleep(for: .seconds(60)) }
+                t += 1
+                await Task.yield()
+            }
         ))
     }
     func temps(_ p: Double, duree: Double = 6000) {
@@ -70,6 +77,20 @@ import Testing
     #expect(b.montres.isEmpty)
     for p in 5...20 { b.temps(Double(p)) }
     #expect(b.montres == ["direct:1-b, direct:1-a en panne"])
+}
+
+/// Trop d’attente : le lecteur suivant s’en charge. Le premier n’est en cause que si l’autre, lui, est parti vite.
+@MainActor @Test(arguments: [2.0, 12]) func uneVideoQuiTardeNAccuseLeLecteurQueSiLAutreEstRapide(attente: Double) async {
+    let b = Banc()
+    b.defile = true
+    b.seance.ouvrir(Media(cle: "direct:1", genre: .direct, titre: "Une"))
+    let ouverte = b.t
+    while b.vlc.charges.isEmpty { await Task.yield() }
+    b.defile = false
+    #expect((15...18).contains(b.t.timeIntervalSince(ouverte)))
+    b.t += attente
+    for p in 1...10 { b.temps(Double(p)) }
+    #expect(b.montres == [attente < 8 ? "direct:1-b, direct:1-a trop lent" : "direct:1-b"])
 }
 
 @MainActor @Test func leSonSansImagePasseAuLecteurSuivantDepuisLeDebut() async {

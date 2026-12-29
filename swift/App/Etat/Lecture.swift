@@ -32,7 +32,15 @@ import VelvoCoeur
             noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
             montrer: { [unowned self] m, e, echecs in if m.genre == .direct { modele.prefs.hls.retenir(e, apres: echecs) } },
             langues: { [unowned self] in modele.prefs.languesLecture },
-            retenir: { [unowned self] in modele.prefs.languesLecture = $0 }))
+            retenir: { [unowned self] in modele.prefs.languesLecture = $0 },
+            patience: Self.patience))
+    }
+    /// Un iPhone simulé n’a pas de carte graphique : une vidéo met bien plus longtemps à y démarrer.
+    private static var patience: Double {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["VELVO_PATIENCE"] != nil { return 5 }
+        #endif
+        return 1
     }
     private func creerTele() -> Tele {
         Tele(Tele.Dehors(

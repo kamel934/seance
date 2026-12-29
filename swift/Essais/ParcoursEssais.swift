@@ -63,7 +63,10 @@ import XCTest
     private func fermerLecteur(ligne: UInt = #line) {
         commandes(ligne: ligne)
         toucher(a.buttons["Fermer"].firstMatch, "fermer le lecteur", ligne: ligne)
+        // L’écran se redresse d’abord, et la machine y met parfois plusieurs secondes.
         attendre(2.5)
+        let limite = Date().addingTimeInterval(40)
+        while video.exists, Date() < limite { attendre(1) }
         XCTAssertFalse(video.exists, "le lecteur reste ouvert", line: ligne)
     }
     /// Après un saut, la frise avance avec le film.

@@ -34,6 +34,8 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
     var indicateur = true
     let hauteur: (L) -> CGFloat
     let hauteurTitre: (Tranche<L>) -> CGFloat
+    /// Ce que VoiceOver dit d’un titre qui n’est que du texte.
+    var titreLu: ((Tranche<L>) -> String)?
     /// Ce que `Defilement.repere` doit dire quand cette ligne est en haut.
     let repere: (L) -> String
     @ViewBuilder let cellule: (L) -> Cellule
@@ -208,6 +210,8 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
             let t = vue.tranches[s]
             // Quand la page revient à l’écran, un titre se croit un instant sous la barre du haut et s’en écarterait, jusqu’à sortir de son propre cadre.
             h.contentConfiguration = UIHostingConfiguration { vue.titre(t).ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
+            // iOS ne lit pas de lui-même le texte d’un titre collé.
+            if let lu = vue.titreLu { (h.isAccessibilityElement, h.accessibilityLabel, h.accessibilityTraits) = (true, lu(t), .header) }
         }
     }
 }
