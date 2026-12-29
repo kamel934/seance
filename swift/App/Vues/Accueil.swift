@@ -141,6 +141,7 @@ struct Vedette: View {
     @Binding var couleur: Color
     @State private var ici: String?
     @State private var ecran: CGFloat = 440
+    @State private var touches = 0
     @Environment(Modele.self) private var modele
     @Environment(Navigation.self) private var navigation
 
@@ -197,10 +198,13 @@ struct Vedette: View {
             .font(.velvo(16, .moyen)).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 22)
             HStack(spacing: 10) {
                 Button { Task { await modele.lecture.oeuvre(u) } } label: { Label("Lecture", systemImage: "play.fill") }.buttonStyle(BoutonPlein())
-                Button { withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) } } label: {
-                    Image(systemName: la ? "heart.fill" : "heart").font(.system(size: 21, weight: .medium)).foregroundStyle(la ? Teinte.rouge : .white).contentTransition(.symbolEffect(.replace)).frame(width: 54, height: 54).contentShape(.circle)
+                Button {
+                    touches += 1
+                    withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) }
+                } label: {
+                    Image(systemName: la ? "heart.fill" : "heart").font(.system(size: 21, weight: .medium)).foregroundStyle(la ? Teinte.rouge : .white).reagir(touches).frame(width: 54, height: 54).contentShape(.circle)
                 }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(la ? "Retirer de Ma liste" : "Ajouter à Ma liste").sensoryFeedback(.impact(weight: .light), trigger: la)
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(la ? "Retirer de Ma liste" : "Ajouter à Ma liste")
             }
             .frame(width: largeur).padding(.top, 10)
         }

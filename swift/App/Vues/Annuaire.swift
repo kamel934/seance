@@ -338,10 +338,7 @@ struct LigneCategorie: View {
                 .frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(Appui())
-            Button { withAnimation(.snappy) { modele.prefs.epingler(k.categorie.id) } } label: {
-                Image(systemName: k.epinglee ? "pin.fill" : "pin").font(.system(size: 17, weight: .medium)).foregroundStyle(k.epinglee ? .white : .white.opacity(0.42)).frame(width: 44).frame(maxHeight: .infinity).contentShape(.rect)
-            }
-            .buttonStyle(.plain).accessibilityLabel(k.epinglee ? "Ne plus épingler" : "Épingler en haut").sensoryFeedback(.impact(weight: .light), trigger: k.epinglee)
+            Marque(symbole: "pin", la: k.epinglee, nom: k.epinglee ? "Ne plus épingler" : "Épingler en haut", teinte: .white, taille: 17) { modele.prefs.epingler(k.categorie.id) }
         }
         .padding(.leading, 26).padding(.trailing, 16).padding(.bottom, k.derniere ? 16 : 0)
         .background { if !k.avecPays { UnevenRoundedRectangle(bottomLeadingRadius: k.derniere ? 26 : 0, bottomTrailingRadius: k.derniere ? 26 : 0, style: .continuous).fill(Teinte.bloc).padding(.horizontal, 12).padding(.bottom, k.derniere ? 8 : 0) } }

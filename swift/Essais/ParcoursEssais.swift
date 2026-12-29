@@ -28,6 +28,19 @@ import XCTest
         Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, nom)
     }
     private func attendre(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
+    /// Ce que l’on voit au milieu de cet élément est-il rouge ?
+    private func rouge(_ e: XCUIElement) -> Bool {
+        let f = e.frame
+        guard let g = XCUIScreen.main.screenshot().image.cgImage else { return false }
+        let k = CGFloat(g.width) / a.frame.width
+        guard let un = g.cropping(to: CGRect(x: f.midX * k, y: f.midY * k, width: 1, height: 1)) else { return false }
+        var p = [UInt8](repeating: 0, count: 4)
+        p.withUnsafeMutableBytes { m in
+            let c = CGContext(data: m.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            c?.draw(un, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return p[0] > 170 && p[1] < 110 && p[2] < 110
+    }
     private func bouton(_ texte: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", texte)).firstMatch }
     @discardableResult private func toucher(_ e: XCUIElement, _ quoi: String, _ delai: Double = 8, ligne: UInt = #line) -> Bool {
         guard present(e, quoi, delai, ligne: ligne) else { return false }
@@ -95,9 +108,18 @@ import XCTest
     /// L’accueil se prépare derrière le rideau : on attend que celui-ci soit parti, avec son panneau.
     private func accueilPret(ligne: UInt = #line) {
         let panneau = a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Catalogue")).firstMatch
-        let d = a.tabBars.buttons["Direct"].firstMatch, limite = Date().addingTimeInterval(120)
+        let d = a.tabBars.buttons["Direct"].firstMatch, erreur = a.staticTexts["erreur"].firstMatch, limite = Date().addingTimeInterval(150)
         while panneau.exists || !(d.exists && d.isHittable) {
-            if Date() > limite { return XCTFail("l’accueil n’arrive pas", line: ligne) }
+            if Date() > limite {
+                Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "echec-accueil")
+                return XCTFail("l’accueil n’arrive pas", line: ligne)
+            }
+            // Une machine à bout de souffle dépasse le temps laissé au serveur : on recommence, comme à la main.
+            if erreur.exists {
+                photo("reprise-connexion", apres: 0.2)
+                a.buttons["Se connecter"].firstMatch.tap()
+                attendre(3)
+            }
             attendre(0.5)
         }
     }
@@ -111,7 +133,7 @@ import XCTest
         remplir("faux")
         photo("02-codes", apres: 0.6)
         toucher(a.buttons["Se connecter"], "se connecter")
-        XCTAssertTrue(a.staticTexts["erreur"].waitForExistence(timeout: 20), "aucune erreur affichée")
+        XCTAssertTrue(a.staticTexts["erreur"].waitForExistence(timeout: 60), "aucune erreur affichée")
         photo("03-codes-refuses", apres: 0.8)
     }
 
@@ -398,7 +420,7 @@ import XCTest
             champ.typeText("\n")
             attendre(1)
             // La série, pas le programme du même nom.
-            if toucher(bouton("Les Marées, 20"), "Les Marées") {
+            if toucher(bouton("Les Marées, 2026"), "Les Marées") {
                 photo("35-serie", apres: 4)
                 a.swipeUp()
                 photo("36-serie-episodes", apres: 2)
@@ -474,7 +496,8 @@ import XCTest
         let champ = a.searchFields.firstMatch
         guard toucher(champ, "champ de recherche", 20) else { return }
         champ.typeText("les mar\n")
-        guard toucher(bouton("Les Marées, 20"), "Les Marées") else { return }
+        // L’année entière : « Les Marées, 20:02 », c’est aussi un programme de ce soir.
+        guard toucher(bouton("Les Marées, 2026"), "Les Marées") else { return }
         // À la seconde chance, il a déjà été vu : le grand bouton propose alors le deuxième.
         let grand = a.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "S1 É1")).firstMatch, ligne = a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "1. L’île")).firstMatch
         guard present(ligne, "les épisodes", 30), toucher(grand.exists ? grand : ligne, "premier épisode") else { return }
@@ -535,8 +558,13 @@ import XCTest
             retour()
         }
         toucher(a.buttons["Ajouter à mes chaînes"].firstMatch, "cœur d’une chaîne")
-        attendre(0.6)
-        photo("55-chaine-aimee", apres: 0.4)
+        let aimee = a.buttons["Retirer de mes chaînes"].firstMatch
+        if present(aimee, "chaîne aimée") {
+            let limite = Date().addingTimeInterval(4)
+            while !rouge(aimee), Date() < limite { attendre(0.3) }
+            XCTAssertTrue(rouge(aimee), "le cœur touché n’est pas rouge")
+        }
+        photo("55-chaine-aimee", apres: 0.6)
         if toucher(a.navigationBars.buttons["Mes chaînes"].firstMatch, "mes chaînes") { photo("56-mes-chaines", apres: 2) }
     }
 

@@ -44,6 +44,42 @@ struct Appui: ButtonStyle {
     }
 }
 
+extension View {
+    /// Un symbole qui change dès que le doigt le touche, avec un rebond et une petite vibration.
+    /// Ils suivent le doigt, pas l’état : une ligne recyclée pendant le défilement change d’état sans que l’on y ait touché.
+    func reagir(_ touches: Int) -> some View { modifier(Reaction(touches: touches)) }
+}
+
+/// Le rebond n’est qu’un changement de taille : `symbolEffect` prépare ses calculs graphiques au premier appui, et tout l’écran l’attend.
+private struct Reaction: ViewModifier {
+    let touches: Int
+    @Environment(\.accessibilityReduceMotion) private var calme
+    func body(content: Content) -> some View {
+        content.transaction { $0.animation = nil }
+            .phaseAnimator([1, calme ? 1 : 1.28] as [CGFloat], trigger: touches) { v, taille in v.scaleEffect(taille) } animation: { $0 > 1 ? .easeOut(duration: 0.1) : .spring(duration: 0.4, bounce: 0.5) }
+            .sensoryFeedback(.impact(weight: .light), trigger: touches)
+    }
+}
+
+/// Le cœur ou l’épingle, au bout d’une ligne.
+struct Marque: View {
+    let symbole: String, la: Bool, nom: String
+    var teinte = Teinte.rouge
+    var taille: CGFloat = 19
+    let basculer: () -> Void
+    @State private var touches = 0
+    var body: some View {
+        Button {
+            touches += 1
+            withAnimation(.snappy) { basculer() }
+        } label: {
+            Image(systemName: la ? symbole + ".fill" : symbole).font(.system(size: taille, weight: .medium)).foregroundStyle(la ? teinte : .white.opacity(0.42)).reagir(touches)
+                .frame(width: 44).frame(maxHeight: .infinity).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel(nom)
+    }
+}
+
 /// Une petite mention : « 4K », « VF », « Nouveau ».
 struct Etiquette: View {
     let texte: String

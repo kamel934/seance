@@ -160,11 +160,7 @@ struct LigneChaine: View {
                 .padding(.leading, rang == nil ? marge : 12).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(Appui())
-            Button { withAnimation(.snappy) { modele.prefs.basculerFavorite(c.id) } } label: {
-                Image(systemName: favorite ? "heart.fill" : "heart").font(.system(size: 19, weight: .medium)).foregroundStyle(favorite ? Teinte.rouge : .white.opacity(0.42)).contentTransition(.symbolEffect(.replace))
-                    .frame(width: 44).frame(maxHeight: .infinity).contentShape(.rect)
-            }
-            .buttonStyle(.plain).accessibilityLabel(favorite ? "Retirer de mes chaînes" : "Ajouter à mes chaînes").sensoryFeedback(.impact(weight: .light), trigger: favorite)
+            Marque(symbole: "heart", la: favorite, nom: favorite ? "Retirer de mes chaînes" : "Ajouter à mes chaînes") { modele.prefs.basculerFavorite(c.id) }
         }
         .contextMenu {
             Button("Regarder", systemImage: "play") { lancer() }
@@ -205,11 +201,7 @@ struct LigneOeuvre: View {
                 .padding(.leading, marge).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(Appui())
-            Button { withAnimation(.snappy) { modele.prefs.basculerListe(cle) } } label: {
-                Image(systemName: gardee ? "heart.fill" : "heart").font(.system(size: 19, weight: .medium)).foregroundStyle(gardee ? Teinte.rouge : .white.opacity(0.42)).contentTransition(.symbolEffect(.replace))
-                    .frame(width: 44).frame(maxHeight: .infinity).contentShape(.rect)
-            }
-            .buttonStyle(.plain).accessibilityLabel(gardee ? "Retirer de Ma liste" : "Ajouter à Ma liste").sensoryFeedback(.impact(weight: .light), trigger: gardee)
+            Marque(symbole: "heart", la: gardee, nom: gardee ? "Retirer de Ma liste" : "Ajouter à Ma liste") { modele.prefs.basculerListe(cle) }
         }
     }
 }

@@ -26,6 +26,7 @@ private struct FicheOeuvre: View {
     @State private var toutLire = false
     @State private var voisins: (memeGenre: Bool, titres: [Oeuvre]) = (false, [])
     @State private var descendu = false
+    @State private var touches = 0
 
     private var film: Bool { genre == .films }
     private var u: Une { Une(genre: genre, oeuvre: o) }
@@ -145,7 +146,11 @@ private struct FicheOeuvre: View {
     private var actions: some View {
         let la = modele.prefs.maListe.contains(u.cle)
         return HStack(alignment: .top, spacing: 0) {
-            action(la ? "heart.fill" : "heart", "Ma liste") { withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) } }.sensoryFeedback(.impact(weight: .light), trigger: la)
+            action(la ? "heart.fill" : "heart", "Ma liste", la ? Teinte.rouge : .white, touches) {
+                touches += 1
+                withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) }
+            }
+            .accessibilityAddTraits(la ? .isSelected : [])
             if let b = f?.fiche.bandeAnnonce, let l = URL(string: "https://www.youtube.com/watch?v=\(b)") { action("play.rectangle", "Extrait") { ouvrirAdresse(l) } }
             if film { BoutonTelecharger(m: modele.media(film: o), affiche: o.affiche, nomme: true).frame(maxWidth: .infinity) }
             if toutesVersions.distinctes.count > 1 { action("square.stack", "Version") { versions = true } }
@@ -154,8 +159,8 @@ private struct FicheOeuvre: View {
         .padding(.horizontal, marge - 8)
     }
 
-    private func action(_ icone: String, _ nom: String, _ faire: @escaping () -> Void) -> some View {
-        Button(action: faire) { PastilleAction(icone: icone, nom: nom) }.buttonStyle(Appui()).frame(maxWidth: .infinity)
+    private func action(_ icone: String, _ nom: String, _ teinte: Color = .white, _ touches: Int = 0, _ faire: @escaping () -> Void) -> some View {
+        Button(action: faire) { PastilleAction(icone: icone, nom: nom, teinte: teinte, touches: touches) }.buttonStyle(Appui()).frame(maxWidth: .infinity)
     }
 
     // MARK: Lire
@@ -239,9 +244,11 @@ private struct FicheOeuvre: View {
 /// Un rond de verre et son nom dessous.
 struct PastilleAction: View {
     let icone: String, nom: String
+    var teinte = Color.white
+    var touches = 0
     var body: some View {
         VStack(spacing: 7) {
-            Image(systemName: icone).font(.system(size: 20, weight: .medium)).contentTransition(.symbolEffect(.replace)).frame(width: 52, height: 52).background(.white.opacity(0.13), in: .circle)
+            Image(systemName: icone).font(.system(size: 20, weight: .medium)).foregroundStyle(teinte).reagir(touches).frame(width: 52, height: 52).background(.white.opacity(0.13), in: .circle)
             Text(nom).font(.velvo(14)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
         }
         .frame(minWidth: 62).contentShape(.rect)

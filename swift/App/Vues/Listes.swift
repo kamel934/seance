@@ -124,7 +124,7 @@ struct PageChaine: View {
             ForEach(j.programmes, id: \.0.debut) { p, _ in
                 let d = Diffuse(chaine: c, programme: p)
                 LigneProgramme(p: p, enCours: p.debut <= modele.maintenant) { if p.debut <= modele.maintenant { modele.lecture.chaine(c, dans: .toutes) } else { modele.rappels.basculer(d) } } fin: {
-                    if p.debut > modele.maintenant { Image(systemName: modele.rappels.prevu(d) ? "bell.fill" : "bell").font(.system(size: 18, weight: .medium)).foregroundStyle(modele.rappels.prevu(d) ? .white : .white.opacity(0.42)).contentTransition(.symbolEffect(.replace)) }
+                    if p.debut > modele.maintenant { Image(systemName: modele.rappels.prevu(d) ? "bell.fill" : "bell").font(.system(size: 18, weight: .medium)).foregroundStyle(modele.rappels.prevu(d) ? .white : .white.opacity(0.42)) }
                 }
             }
         }
@@ -225,8 +225,7 @@ struct LigneDiffuse: View {
             }
             .buttonStyle(Appui())
             if bientot {
-                Button { modele.rappels.basculer(d) } label: { Image(systemName: prevu ? "bell.fill" : "bell").font(.system(size: 18, weight: .medium)).foregroundStyle(prevu ? .white : .white.opacity(0.42)).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 60).contentShape(.rect) }
-                    .buttonStyle(.plain).accessibilityLabel(prevu ? "Ne plus me rappeler" : "Me rappeler").sensoryFeedback(.impact(weight: .light), trigger: prevu)
+                Marque(symbole: "bell", la: prevu, nom: prevu ? "Ne plus me rappeler" : "Me rappeler", teinte: .white, taille: 18) { modele.rappels.basculer(d) }.frame(height: 60)
             }
         }
         .padding(.leading, marge).padding(.trailing, 8).padding(.vertical, 8)
