@@ -23,6 +23,21 @@ func surTousLesCoeurs<R: Sendable>(_ n: Int, _ calcul: @Sendable (Int) -> R) -> 
     return (0..<n).compactMap { s[$0] }
 }
 
+private final class FilAPart: TaskExecutor {
+    static let partage = FilAPart()
+    private let file = DispatchQueue(label: "velvo.calculs", qos: .userInitiated, attributes: .concurrent)
+    func enqueue(_ travail: consuming ExecutorJob) {
+        let t = UnownedJob(travail)
+        file.async { t.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+}
+
+/// Un long calcul, loin des fils que se partagent les tâches : ni les images ni l’affichage n’attendent après lui.
+func aPart<T: Sendable>(_ calcul: @escaping @Sendable () throws -> T) async throws -> T {
+    let t = Task.detached(executorPreference: FilAPart.partage) { try calcul() }
+    return try await withTaskCancellationHandler { try await t.value } onCancel: { t.cancel() }
+}
+
 /// Écrit d’abord à côté, puis remplace : une coupure en plein travail laisse l’ancien catalogue intact.
 public func garder(_ c: Catalogue, dans dossier: URL) throws {
     let f = FileManager.default

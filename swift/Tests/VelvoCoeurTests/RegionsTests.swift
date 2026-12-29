@@ -54,6 +54,19 @@ func fournisseurMondial() throws -> Catalogue {
     #expect(noms("  ").isEmpty)
 }
 
+@Test func laRechercheMetLePaysDeLUtilisateurDevant() throws {
+    let c = try fournisseurMondial()
+    let france = try #require(Etalage(c).rayon(.direct, "EU|france"))
+    let chez = Set(france.categories.map(\.id))
+    let l = c.chercher("chaine", limite: 20, chez: chez).chaines
+    #expect(l.count == 20)
+    #expect(l.prefix(14).allSatisfy { !chez.isDisjoint(with: $0.categories) })
+    #expect(l.dropFirst(14).allSatisfy { chez.isDisjoint(with: $0.categories) })
+    // Une meilleure correspondance l’emporte sur le pays.
+    let ailleurs = try #require(c.chaines.first { chez.isDisjoint(with: $0.categories) })
+    #expect(c.chercher(ailleurs.nom, chez: chez).chaines.first?.id == ailleurs.id)
+}
+
 @Test func lesImagesDUnPaysSontDifferentes() throws {
     let e = Etalage(try fournisseurMondial())
     let france = try #require(e.rayon(.direct, "EU|france"))

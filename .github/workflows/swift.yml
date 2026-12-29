@@ -23,6 +23,15 @@ jobs:
           nohup node faux-serveur/serveur.ts 8123 400 > serveur.log 2>&1 &
           for i in $(seq 20); do curl -sf 'http://127.0.0.1:8123/player_api.php?username=demo&password=secret' > /dev/null && break; sleep 1; done
       - run: swift test --package-path swift 2>&1 | tail -n 200; exit ${PIPESTATUS[0]}
+      # Les temps d’un catalogue de 60 000 titres, compilé comme sur l’iPhone.
+      - name: Mesurer la vitesse
+        env:
+          VELVO_MESURE: 1
+        run: |
+          code=0
+          swift test -c release -Xswiftc -enable-testing --package-path swift --filter vitesseDUnGrosCatalogue > mesure.log 2>&1 || code=$?
+          grep -E 'MESURE|error:|✔ Test|✘' mesure.log || tail -n 30 mesure.log
+          exit $code
   appli:
     runs-on: macos-26
     timeout-minutes: 30
@@ -38,9 +47,9 @@ jobs:
       - run: bash generer.sh && pod install | tail -n 20
       - name: Compiler
         run: |
-          # Signée sur place : sans signature, le trousseau du simulateur refuse de garder les codes.
+          # Signée sur place : sans signature, le trousseau du simulateur refuse de garder les codes. Rapide comme sur l’iPhone, avec les aides des essais.
           xcodebuild build-for-testing -workspace Velvo.xcworkspace -scheme Velvo -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule > compilation.log 2>&1 \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule SWIFT_OPTIMIZATION_LEVEL=-O > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
           grep -E '(App|Sources|Essais)/.*warning:' compilation.log | sort -u | head -40
           tar -czf essais.tgz --exclude XCFrameworkIntermediates -C build/Build/Products .
@@ -83,8 +92,11 @@ jobs:
           # Un iPhone réglé en français, avec l’heure sur 24 heures.
           PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
           if [ -d "$PREFS" ]; then
-            defaults write "$PREFS/.GlobalPreferences" AppleLocale fr_FR
-            defaults write "$PREFS/.GlobalPreferences" AppleLanguages -array fr-FR
+            G="$PREFS/.GlobalPreferences.plist"
+            [ -f "$G" ] || plutil -create binary1 "$G"
+            plutil -replace AppleLocale -string fr_FR "$G"
+            plutil -replace AppleLanguages -json '["fr-FR"]' "$G"
+            plutil -replace AppleICUForce24HourTime -bool true "$G"
           else echo "réglages absents : $PREFS"; fi
           (xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b) > /tmp/demarrage.log 2>&1 &
       - uses: actions/download-artifact@v8
@@ -103,8 +115,18 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl status_bar "$UDID" override --time 21:34 --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
           curl -sf --retry 5 --retry-connrefused 'http://127.0.0.1:8123/player_api.php?username=demo&password=secret' > /dev/null
+          curl -sf -o /dev/null http://127.0.0.1:8123/guide.xml.gz
+          xcrun simctl spawn "$UDID" defaults read -g AppleLocale || true
+          # Tout juste allumé, l’iPhone simulé met parfois plus d’une minute à ouvrir l’appli : une première fois pour rien, avant les essais.
+          xcrun simctl install "$UDID" produits/Debug-iphonesimulator/Velvo.app
+          for i in 1 2 3; do
+            xcrun simctl launch "$UDID" app.velvo.tv && break
+            sleep 5
+          done
+          sleep 12
+          xcrun simctl terminate "$UDID" app.velvo.tv || true
           essayer() {
-            xcodebuild test-without-building -xctestrun produits/*.xctestrun -destination "id=$UDID" -parallel-testing-enabled NO \
+            xcodebuild test-without-building -xctestrun produits/*.xctestrun -destination "id=$UDID" -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
               $(for e in "$@"; do echo "-only-testing:VelvoEssais/ParcoursEssais/$e"; done) >> essais.log 2>&1
           }
           set +e

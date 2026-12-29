@@ -45,7 +45,74 @@ public struct CategorieLue: Sendable {
 private let ponctuation = Motif(#"[^a-z0-9\u0370-\u052f\u0590-\u06ff\u0750-\u077f\u0900-\u0e7f\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+"#)
 
 /// Texte sans accents, casse ni ponctuation, pour comparer et chercher.
-public func plat(_ texte: String) -> String {
+public func plat(_ texte: String) -> String { platVite(texte) ?? platEntier(texte) }
+
+/// Ce que devient chaque caractère latin accentué ou de ponctuation, d’après la règle complète ; vide pour un signe, `nil` quand elle seule sait faire.
+private let latins: [[UInt8]?] = (0..<0x280).map { u in
+    guard u >= 0x80, let c = Unicode.Scalar(UInt32(u)) else { return nil }
+    let l = Array(platEntier(String(Character(c))).utf8)
+    return l.contains(32) ? nil : l
+}
+
+/// La même règle, octet par octet, pour l’alphabet latin : un catalogue entier y passe plusieurs fois. `nil` pour les autres écritures.
+private func platVite(_ texte: String) -> String? {
+    var texte = texte
+    return texte.withUTF8 { t -> String? in
+        var s: [UInt8] = []
+        s.reserveCapacity(t.count + 8)
+        var i = 0
+        while i < t.count {
+            let o = t[i]
+            i += 1
+            var mot: [UInt8]?
+            switch o {
+            case 0x61...0x7A, 0x30...0x39:
+                s.append(o)
+                continue
+            case 0x41...0x5A:
+                s.append(o + 32)
+                continue
+            case 0x26: mot = [0x65, 0x74] // & : « et »
+            case 0x2B: mot = [0x70, 0x6C, 0x75, 0x73] // + : « plus »
+            case 0..<0x80: break
+            case 0xC2...0xC9 where i < t.count:
+                guard let l = latins[(Int(o) & 0x1F) << 6 | Int(t[i]) & 0x3F] else { return nil }
+                i += 1
+                if !l.isEmpty {
+                    s += l
+                    continue
+                }
+            // Tirets, apostrophes et guillemets typographiques.
+            case 0xE2 where i + 1 < t.count && t[i] == 0x80: i += 2
+            default: return nil
+            }
+            // Une suite de signes ne laisse qu’un espace.
+            if s.last != 32 { s.append(32) }
+            if let mot {
+                s += mot
+                s.append(32)
+            }
+        }
+        // « and » vaut « et ».
+        var r: [UInt8] = []
+        r.reserveCapacity(s.count)
+        i = 0
+        while i < s.count {
+            if s[i] == 32, i + 4 < s.count, s[i + 1] == 0x61, s[i + 2] == 0x6E, s[i + 3] == 0x64, s[i + 4] == 32 {
+                r += [32, 0x65, 0x74, 32]
+                i += 5
+            } else {
+                r.append(s[i])
+                i += 1
+            }
+        }
+        let debut = r.first == 32 ? 1 : 0, fin = r.count > 1 && r.last == 32 ? r.count - 1 : r.count
+        return String(decoding: r[debut..<max(debut, fin)], as: UTF8.self)
+    }
+}
+
+/// La règle complète, pour toutes les écritures.
+func platEntier(_ texte: String) -> String {
     var s = texte.sansAccents.lowercased()
     if !s.utf8.allSatisfy({ $0 < 0x80 }) {
         for (de, vers) in [("œ", "oe"), ("æ", "ae"), ("ß", "ss"), ("²", "2"), ("³", "3"), ("½", " 1 2 ")] { s = s.replacingOccurrences(of: de, with: vers) }

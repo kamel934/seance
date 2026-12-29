@@ -35,13 +35,15 @@ struct Recherche: View {
     private func chercher() async {
         toutes = false
         if net.isEmpty { return r = nil }
-        try? await Task.sleep(for: .milliseconds(140))
+        try? await Task.sleep(for: .milliseconds(60))
         if Task.isCancelled { return }
         let (e, g, t, voulu, chercheur) = (modele.etalage, modele.guide.programmes, modele.maintenant, net, modele.chercheur)
+        // Le pays de l’utilisateur passe devant les autres.
+        let siennes = Genre.allCases.flatMap { modele.maisons[$0]?.categories ?? [] }, chez = Set(siennes.map(\.id))
         let x = await Task.detached(priority: .userInitiated) { () -> Trouve in
             var x = Trouve(pour: voulu)
-            x.resultats = e.catalogue.chercher(voulu, limite: 200)
-            x.categories = voulu.count < 2 ? [] : chercheur.chercher(voulu, dans: e.catalogue.categories, limite: 20)
+            x.resultats = e.catalogue.chercher(voulu, limite: 200, chez: chez)
+            x.categories = voulu.count < 2 ? [] : chercheur.chercher(voulu, dans: siennes + e.catalogue.categories.filter { !chez.contains($0.id) }, limite: 20)
             x.programmes = voulu.count < 3 ? [] : chercherProgrammes(g, e.catalogue.chaines, voulu, maintenant: t, limite: 20)
             return x
         }.value

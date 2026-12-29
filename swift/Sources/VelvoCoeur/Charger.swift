@@ -51,16 +51,17 @@ public func chargerSource(_ source: Source, reseau: Reseau = Reseau(), avancer: 
         avancer(.liste)
         let recu = try await reseau.fichier(lien, delai: 120)
         defer { try? FileManager.default.removeItem(at: recu) }
-        brut = try lireListe(recu)
+        brut = try await aPart { try lireListe(recu) }
         guide = g
     case let .fichier(chemin, _, g):
         avancer(.liste)
         guard FileManager.default.fileExists(atPath: chemin) else { throw ErreurSource.vide }
-        brut = try lireListe(URL(fileURLWithPath: chemin))
+        brut = try await aPart { try lireListe(URL(fileURLWithPath: chemin)) }
         guide = g
     }
     if let guide, !brut.guides.contains(guide) { brut.guides.insert(guide, at: 0) }
     if brut.vide { throw ErreurSource.vide }
     avancer(.rangement)
-    return try construireCatalogue(brut, source: source.id)
+    let pret = brut
+    return try await aPart { try construireCatalogue(pret, source: source.id) }
 }

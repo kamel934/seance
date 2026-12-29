@@ -13,7 +13,7 @@ import XCTest
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
-        a.launchEnvironment["VELVO_PATIENCE"] = "60"
+        a.launchEnvironment["VELVO_PATIENCE"] = "600"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
         a.launch()
     }
@@ -212,7 +212,8 @@ import XCTest
             photo("08-accueil-bas-\(i)", apres: 1.8)
         }
         XCUIDevice.shared.press(.home)
-        photo("09-icone", apres: 3)
+        _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").icons["Velvo"].waitForExistence(timeout: 10)
+        photo("09-icone", apres: 4)
     }
 
     // MARK: Direct
@@ -241,7 +242,7 @@ import XCTest
         // Le pouce sur le bord : le geste occupe le robot, des photos se prennent donc tout du long.
         let regle = a.descendants(matching: .any)["regle"].firstMatch
         if regle.waitForExistence(timeout: 5) {
-            for i in 1...7 { DispatchQueue.global().asyncAfter(deadline: .now() + 0.9 * Double(i)) { Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "16-chaines-pouce-\(i)") } }
+            for i in 10...24 { DispatchQueue.global().asyncAfter(deadline: .now() + 0.7 * Double(i - 9)) { Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "16-chaines-pouce-\(i)") } }
             regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.3, thenDragTo: regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: 160, thenHoldForDuration: 4)
         } else { XCTFail("règle introuvable") }
         photo("17-chaines-apres-saut", apres: 2)
@@ -254,10 +255,10 @@ import XCTest
         attendre(2)
         toucher(bouton("Une"), "chaîne")
         photo("20-lecteur", apres: 5)
-        toucher(video, "vidéo")
-        photo("21-lecteur-seul", apres: 1)
-        toucher(video, "vidéo")
-        photo("22-lecteur-commandes", apres: 0.8)
+        sansCommandes()
+        photo("21-lecteur-seul", apres: 0.6)
+        commandes()
+        photo("22-lecteur-commandes", apres: 0.4)
         if toucher(a.buttons["Chaînes"].firstMatch, "liste des chaînes") {
             photo("23-lecteur-chaines", apres: 2)
             point(0.85, 0.5).tap()

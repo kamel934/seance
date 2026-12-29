@@ -166,9 +166,18 @@ struct ImageReseau<V: View>: View {
             .animation(.easeOut(duration: 0.18), value: la == nil)
             .task(id: adresse) {
                 guard let adresse, prete?.adresse != adresse else { return }
-                let i = await Images.partage.charger(adresse, cote * echelle, logo: logo)
-                if Task.isCancelled { return }
-                if let i { prete = (adresse, i) } else if Images.partage.absente(adresse) { sinon?() }
+                // Un serveur débordé a trois chances ; une image qui n’existe pas, une seule.
+                for attente in [0, 3, 12] {
+                    if attente > 0 { try? await Task.sleep(for: .seconds(attente)) }
+                    if Task.isCancelled { return }
+                    let i = await Images.partage.charger(adresse, cote * echelle, logo: logo)
+                    if Task.isCancelled { return }
+                    if let i { return prete = (adresse, i) }
+                    if Images.partage.absente(adresse) {
+                        sinon?()
+                        return
+                    }
+                }
             }
     }
 }

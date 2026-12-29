@@ -234,6 +234,8 @@ private struct Prefixes: View {
     let regions: [Region]
     let maison: RayonVu?
     let defilement: Defilement
+    /// Les autres passent sous celle de la maison.
+    @State private var dessous = false
 
     var body: some View {
         let actif = defilement.repere
@@ -250,7 +252,8 @@ private struct Prefixes: View {
                     .padding(.leading, maison == nil ? marge : 8).padding(.trailing, marge)
                 }
                 .scrollIndicators(.hidden)
-                .mask { HStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: maison == nil ? 0 : 8); Color.black } }
+                .mask { HStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: maison != nil && dessous ? 28 : 0); Color.black } }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x > 4 } action: { _, oui in withAnimation(.easeOut(duration: 0.15)) { dessous = oui } }
                 .onChange(of: actif) {
                     guard let actif else { return }
                     withAnimation(.snappy) { if actif == LigneAnnuaire.maison { if let r = regions.first { lecteur.scrollTo(r.id, anchor: .center) } } else { lecteur.scrollTo(actif, anchor: .center) } }

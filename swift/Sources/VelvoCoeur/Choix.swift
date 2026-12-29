@@ -86,43 +86,85 @@ public struct Resultats: Sendable {
     public var vide: Bool { chaines.isEmpty && films.isEmpty && series.isEmpty }
 }
 
-/// Une saisie prête à comparer.
-private struct Requete {
-    let tout: String, mots: [String], colle: String
+/// Une saisie prête à comparer. Octet par octet : tout le catalogue est relu à chaque lettre tapée.
+struct Requete {
+    private typealias Octets = UnsafeBufferPointer<UInt8>
+    private let tout: [UInt8], mots: [[UInt8]]
+    /// Les mots attachés : « starwars » trouve « star wars ».
+    private let colle: [UInt8]
+    private let longue: Bool
+    private static let articles = ["le", "la", "les", "l", "un", "une", "des", "the", "a", "an"].map { Array("\($0) ".utf8) }
 
     init?(_ saisie: String) {
-        tout = plat(saisie)
-        if tout.isEmpty { return nil }
-        mots = tout.split(separator: " ").map { " \($0)" }
-        colle = tout.replacingOccurrences(of: " ", with: "")
+        let s = plat(saisie)
+        if s.isEmpty { return nil }
+        let serre = s.replacingOccurrences(of: " ", with: "")
+        tout = Array(s.utf8)
+        mots = s.split(separator: " ").map { Array($0.utf8) }
+        colle = Array(serre.utf8)
+        longue = serre.count > 3
     }
 
     /// Plus le rang est petit, meilleure est la correspondance ; `nil` : aucune.
     func rang(_ cle: String) -> Int? {
-        if cle.hasPrefix(tout) { return 0 }
-        let espace = " " + cle
-        if mots.allSatisfy(espace.contains) { return sansArticle(cle).hasPrefix(tout) ? 1 : 2 }
-        guard colle.count > 3 else { return nil }
-        let serre = cle.replacingOccurrences(of: " ", with: "")
-        if serre.hasPrefix(colle) { return 3 }
-        return cle.contains(tout) || (mots.count > 1 && serre.contains(colle)) ? 4 : nil
+        var cle = cle
+        return cle.withUTF8 { c -> Int? in
+            if Self.la(tout, c, 0) { return 0 }
+            if mots.allSatisfy({ Self.commenceUnMot($0, c) }) {
+                let article = Self.articles.first { $0.count < c.count && Self.la($0, c, 0) }
+                return article.map { Self.la(tout, c, $0.count) } == true ? 1 : 2
+            }
+            if !longue { return nil }
+            if Self.laSansEspaces(colle, c, 0) { return 3 }
+            if c.indices.contains(where: { Self.la(tout, c, $0) }) { return 4 }
+            return mots.count > 1 && c.indices.contains(where: { c[$0] != 32 && Self.laSansEspaces(colle, c, $0) }) ? 4 : nil
+        }
     }
 
-    func trier<T: Contenu>(_ l: [T], _ limite: Int) -> [T] {
-        var trouves: [(T, Int)] = []
-        for x in l { if let r = rang(x.cle) { trouves.append((x, r)) } }
-        return trierStable(trouves) { ($0.1, $0.0.cle.utf16.count) < ($1.1, $1.0.cle.utf16.count) }.prefix(limite).map(\.0)
+    /// Chaque mot de la saisie commence un mot de ce texte.
+    func convient(_ cle: String) -> Bool {
+        var cle = cle
+        return cle.withUTF8 { c in mots.allSatisfy { Self.commenceUnMot($0, c) } }
+    }
+
+    /// Ce texte se trouve-t-il à cet endroit ?
+    private static func la(_ m: [UInt8], _ c: Octets, _ i: Int) -> Bool {
+        guard i + m.count <= c.count else { return false }
+        for j in m.indices where c[i + j] != m[j] { return false }
+        return true
+    }
+    private static func laSansEspaces(_ m: [UInt8], _ c: Octets, _ i: Int) -> Bool {
+        var i = i
+        for o in m {
+            while i < c.count, c[i] == 32 { i += 1 }
+            guard i < c.count, c[i] == o else { return false }
+            i += 1
+        }
+        return true
+    }
+    private static func commenceUnMot(_ m: [UInt8], _ c: Octets) -> Bool { c.indices.contains { ($0 == 0 || c[$0 - 1] == 32) && la(m, c, $0) } }
+
+    /// À correspondance égale, ce qui est rangé dans les catégories `chez` passe devant, puis le titre le plus court.
+    func trier<T: Contenu>(_ l: [T], _ limite: Int, chez: Set<String>) -> [T] {
+        var trouves: [(ordre: Int, i: Int)] = []
+        for i in l.indices {
+            guard let r = rang(l[i].cle) else { continue }
+            let loin = l[i].categories.contains(where: chez.contains) ? 0 : 1
+            trouves.append(((r * 2 + loin) * 10_000 + min(l[i].cle.utf8.count, 9_999), i))
+        }
+        trouves.sort { ($0.ordre, $0.i) < ($1.ordre, $1.i) }
+        return trouves.prefix(limite).map { l[$0.i] }
     }
 }
 
 extension Catalogue {
-    /// Recherche dans tout le catalogue, à chaque lettre tapée.
-    public func chercher(_ saisie: String, limite: Int = 300) -> Resultats {
+    /// Recherche dans tout le catalogue, à chaque lettre tapée. `chez` : les catégories du pays de l’utilisateur.
+    public func chercher(_ saisie: String, limite: Int = 300, chez: Set<String> = []) -> Resultats {
         var r = Resultats()
         guard let q = Requete(saisie) else { return r }
-        r.chaines = q.trier(chaines, limite)
-        r.films = q.trier(films, limite)
-        r.series = q.trier(series, limite)
+        r.chaines = q.trier(chaines, limite, chez: chez)
+        r.films = q.trier(films, limite, chez: chez)
+        r.series = q.trier(series, limite, chez: chez)
         return r
     }
 }
@@ -140,8 +182,7 @@ public func chercherProgrammes(_ guide: GuideTV, _ chaines: [Chaine], _ saisie: 
     var trouves: [Diffuse] = []
     for c in chaines {
         for p in guide[c.id] ?? [] where p.fin > maintenant {
-            let titre = " " + plat(p.titre)
-            if q.mots.allSatisfy(titre.contains) { trouves.append(Diffuse(chaine: c, programme: p)) }
+            if q.convient(plat(p.titre)) { trouves.append(Diffuse(chaine: c, programme: p)) }
         }
     }
     return Array(trierStable(trouves) { $0.programme.debut < $1.programme.debut }.prefix(limite))

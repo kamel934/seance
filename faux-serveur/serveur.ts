@@ -139,8 +139,10 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     if (chemin === '/player_api.php') return api(res, u, base, valide, utilisateur, image);
     if (chemin === '/xmltv.php' || chemin === '/guide.xml' || chemin === '/guide.xml.gz') {
       if (chemin === '/xmltv.php' && !valide) return repondre(res, 403, 'interdit', 'text/plain');
-      const xml = xmltv();
-      return chemin.endsWith('.gz') ? repondre(res, 200, gzipSync(xml), 'application/gzip') : repondre(res, 200, xml, 'text/xml; charset=utf-8');
+      const dixaine = Math.floor(Date.now() / 600_000);
+      if (guide?.dixaine !== dixaine) guide = { dixaine, xml: xmltv() };
+      if (!chemin.endsWith('.gz')) return repondre(res, 200, guide.xml, 'text/xml; charset=utf-8');
+      return repondre(res, 200, (guide.gz ??= gzipSync(guide.xml)), 'application/gzip');
     }
     if (chemin === '/get.php' || chemin === '/liste.m3u') {
       if (chemin === '/get.php' && !valide) return repondre(res, 403, 'interdit', 'text/plain');
@@ -205,6 +207,8 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     }
   }
 
+  // Long à écrire, il est gardé dix minutes.
+  let guide: { dixaine: number; xml: string; gz?: Buffer } | undefined;
   const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   function xmltv(): string {
     const maintenant = Math.floor(Date.now() / 1000);

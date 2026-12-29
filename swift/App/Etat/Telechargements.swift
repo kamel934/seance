@@ -122,7 +122,7 @@ final class MagasinFichiers: NSObject, Magasin, URLSessionDownloadDelegate {
             a?.suite.resume(returning: false)
         }
     }
-    func taille(_ f: String) -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: adresse(f).path())) ?? [:])[.size] as? Int64 ?? 0 }
+    func taille(_ f: String) -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: adresse(f).path(percentEncoded: false))) ?? [:])[.size] as? Int64 ?? 0 }
     func libre() -> Int64 { (try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? .max }
 
     // MARK: Ce que dit le système
