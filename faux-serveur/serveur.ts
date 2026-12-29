@@ -68,7 +68,7 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     createReadStream(chemin, { start: debut, end: fin }).pipe(res);
   }
 
-  /** Le film de démonstration en MKV, fabriqué à la première demande. */
+  /** Le film de démonstration en MKV, fabriqué une seule fois. */
   let mkv = '';
   function filmMkv(): string {
     if (!mkv && existsSync(join(VIDEO, 'film.mp4'))) {
@@ -277,6 +277,8 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
   }
 
   await new Promise<void>((ok) => serveur.listen(port, hote, ok));
+  // Devant l’appli, le film est prêt d’avance : sur une machine chargée, le fabriquer à la demande le faisait attendre plus de dix secondes.
+  if (bavard) filmMkv();
   const adresse = serveur.address();
   const reel = typeof adresse === 'object' && adresse ? adresse.port : port;
   return { url: `http://127.0.0.1:${reel}`, port: reel, journal, pannes, compte, fournisseur: f, arreter: () => new Promise<void>((ok) => (serveur.closeAllConnections(), serveur.close(() => ok()))) };

@@ -239,13 +239,18 @@ import XCTest
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
         toucher(bouton("Une"), "chaîne")
-        let debut = Date()
-        while !image, Date().timeIntervalSince(debut) < 45 { attendre(0.5) }
-        XCTAssertTrue(image, "la chaîne ne part pas")
-        print("MESURE serveur lent : image au bout de \(Int(Date().timeIntervalSince(debut))) s")
+        depart("la chaîne lente", 45)
         photo("85-serveur-lent", apres: 1)
         XCTAssertFalse(parVlc(), "VLC a pris le relais")
         fermerLecteur()
+    }
+    /// Attend la première image et dit au bout de combien de temps elle est venue. Les machines d’essai se figent parfois plus de dix secondes : l’appli n’a pas à en répondre.
+    private func depart(_ quoi: String, _ delai: Double = 90, ligne: UInt = #line) {
+        let debut = Date()
+        // Le lecteur s’ouvre couché : avant cela, c’est encore la page que l’on voit.
+        while !(a.frame.width > a.frame.height && image), Date().timeIntervalSince(debut) < delai { attendre(0.5) }
+        XCTAssertTrue(image, "\(quoi) ne part pas", line: ligne)
+        print("MESURE \(quoi) : image au bout de \(Int(Date().timeIntervalSince(debut))) s")
     }
     /// L’écran montre-t-il autre chose que du noir, de part et d’autre des commandes ? Couché ou debout, ces points sont dans l’image.
     private var image: Bool {
@@ -293,7 +298,8 @@ import XCTest
         guard toucher(bouton("Le Dernier Méridien"), "Le Dernier Méridien") else { return }
         attendre(2)
         toucher(a.buttons["Lecture"].firstMatch, "lecture")
-        photo("73-vlc-film", apres: 8)
+        depart("le film avec VLC")
+        photo("73-vlc-film", apres: 2)
         commandes()
         let avant = minutage()
         if toucher(a.buttons["Réglages de la vidéo"].firstMatch, "réglages de la vidéo") {
@@ -546,7 +552,8 @@ import XCTest
         attendre(1)
         let deja = a.buttons["Reprendre"].firstMatch
         toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
-        photo("43-film-lecture", apres: 5)
+        depart("le film")
+        photo("43-film-lecture", apres: 2)
         attendre(3.5)
         point(0.85, 0.5).doubleTap()
         photo("44-film-saut", apres: 0.15)
@@ -825,7 +832,7 @@ import XCTest
         let deja = a.buttons["Reprendre"].firstMatch
         toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
         sens(true, "le film")
-        attendre(4)
+        depart("le film avant de tourner")
         tourner(debout: true)
         photo("126-debout-film", apres: 2)
         commandes()
