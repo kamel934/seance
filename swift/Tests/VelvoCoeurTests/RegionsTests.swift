@@ -59,9 +59,9 @@ func fournisseurMondial() throws -> Catalogue {
 
 @Test func lesAdultesNeDependentPasDesPrefixes() throws {
     let c = try fournisseurMondial()
-    let reservee = try #require(c.chaines.first(where: \.adulte))
+    let reservee = try #require(c.chaines.first { $0.adulte })
     #expect(c.filtre(ecartes: [.direct: ["VIP", "AF"]], adultes: true).regions(.direct).map(\.nom) == ["EU", "AR", "Adultes"])
-    #expect(!c.filtre(adultes: false, toujours: [reservee.id]).chaines.contains(where: \.adulte))
+    #expect(!c.filtre(adultes: false, toujours: [reservee.id]).chaines.contains { $0.adulte })
 }
 
 /// Le fournisseur a renommé les préfixes que l’on gardait : mieux vaut tout montrer qu’une page vide.
