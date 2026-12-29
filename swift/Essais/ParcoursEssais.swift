@@ -459,9 +459,11 @@ import XCTest
         present(passe, "un programme passé", 20)
         photo("57-a-revoir", apres: 1)
         toucher(passe, "un programme passé")
-        photo("58-revoir-lecture", apres: 6)
+        attendre(6)
         XCTAssertFalse(parVlc(), "un replay en HLS se lit avec le lecteur d’Apple")
         suivi()
+        commandes()
+        photo("58-revoir-lecture", apres: 0.5)
         fermerLecteur()
     }
 
