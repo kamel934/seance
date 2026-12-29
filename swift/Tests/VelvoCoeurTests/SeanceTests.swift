@@ -178,3 +178,77 @@ import Testing
     b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
     #expect(b.seance.vitesse == 1)
 }
+
+@MainActor @Test(arguments: [true, false]) func unAppelMetEnPauseEtLeFilmRepartSiLIphoneLePropose(propose: Bool) {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    b.temps(100)
+    b.seance.interrompre()
+    #expect(!b.seance.joue)
+    #expect(b.apple.ordres.last == "pause")
+    b.seance.finInterruption(reprendre: propose)
+    #expect(b.seance.joue == propose)
+    #expect(b.apple.ordres.last == (propose ? "lire" : "pause"))
+}
+
+@MainActor @Test func unDirectCoupeParUnAppelReprendLaOuEnEstLaChaine() {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "direct:1", genre: .direct, titre: "Une"))
+    b.temps(50)
+    b.seance.interrompre()
+    b.seance.finInterruption(reprendre: true)
+    #expect(b.apple.charges.count == 2)
+    #expect(b.seance.joue)
+}
+
+@MainActor @Test func unePauseVoulueLeResteApresUnAppel() {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    b.temps(100)
+    b.seance.basculer()
+    b.seance.interrompre()
+    b.seance.finInterruption(reprendre: true)
+    #expect(!b.seance.joue)
+}
+
+@MainActor @Test func enPauseRienNeRepartToutSeul() async {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    for p in 1...40 { b.temps(Double(p)) }
+    b.seance.basculer()
+    b.seance.signaler(.erreur)
+    await b.laisser()
+    #expect(b.apple.charges.count == 1)
+    #expect(!b.seance.joue)
+    b.seance.basculer()
+    #expect(b.apple.charges.count == 2)
+    #expect(b.apple.charges.last == "charger film:x-a à 40")
+}
+
+/// Un seul écran par abonnement : le serveur met quelques secondes à oublier la chaîne que l’on quitte.
+@MainActor @Test func unRefusADroitAUnSecondTourEtUnSeul() async {
+    let b = Banc()
+    b.code = 403
+    b.seance.ouvrir(Media(cle: "direct:1", genre: .direct, titre: "Une"))
+    for attendue in [Phase.chargement, .panne] {
+        b.seance.signaler(.erreur)
+        await b.laisser()
+        b.seance.signaler(.erreur)
+        await b.laisser()
+        #expect(b.apple.charges.count == 2)
+        #expect(b.seance.phase == attendue)
+    }
+    #expect(b.seance.panne?.titre == "Le serveur refuse la lecture")
+}
+
+@MainActor @Test func changerDeLecteurGardeLaPlaceEtSeRetient() {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
+    for p in 1...40 { b.temps(Double(p)) }
+    #expect(b.seance.lecteurs == [.apple, .vlc])
+    b.seance.choisirLecteur(.vlc)
+    #expect(b.apple.ordres.last == "vider")
+    #expect(b.vlc.charges == ["charger film:x-b à 40"])
+    for p in 41...50 { b.temps(Double(p)) }
+    #expect(b.montres.last == "film:x-b, film:x-a sans image")
+}

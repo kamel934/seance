@@ -14,11 +14,15 @@ import XCTest
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
         a.launchEnvironment["VELVO_PATIENCE"] = "600"
+        a.launchEnvironment["VELVO_ARRIVE"] = Self.arrivee
         // Il écrit sinon plusieurs lignes de journal pour chaque élément qu’il regarde : trente secondes par question sur une longue liste.
         a.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
         a.launch()
     }
+    private static let arrivee = "/tmp/velvo-arrive"
+    /// Ce qu’un iPhone simulé ne vit jamais : « appel », « raccroche », « debranche ».
+    private func arrive(_ quoi: String) { try? quoi.write(toFile: Self.arrivee, atomically: true, encoding: .utf8) }
     nonisolated private static func ranger(_ d: Data, _ nom: String) {
         guard let dossier = ProcessInfo.processInfo.environment["VELVO_PHOTOS"] else { return }
         try? d.write(to: URL(fileURLWithPath: dossier).appendingPathComponent(nom + ".png"))
@@ -273,6 +277,17 @@ import XCTest
         XCTAssertEqual(minutage(), fige, accuracy: 1, "la pause n’arrête rien")
         toucher(a.buttons["Lecture"].firstMatch, "reprendre")
         attendre(1)
+        // Le film s’arrête pendant un appel et repart ensuite ; quand les écouteurs se débranchent, il attend qu’on le relance.
+        let joue = a.buttons["Pause"].firstMatch
+        XCTAssertTrue(joue.waitForExistence(timeout: 8), "le film ne repart pas")
+        arrive("appel")
+        XCTAssertTrue(joue.waitForNonExistence(timeout: 12), "l’appel n’arrête pas le film")
+        arrive("raccroche")
+        XCTAssertTrue(joue.waitForExistence(timeout: 12), "le film ne repart pas après l’appel")
+        arrive("debranche")
+        XCTAssertTrue(joue.waitForNonExistence(timeout: 12), "le film continue sans les écouteurs")
+        toucher(a.buttons["Lecture"].firstMatch, "reprendre")
+        attendre(1)
         a.descendants(matching: .any)["frise"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         attendre(3)
         XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
@@ -365,10 +380,16 @@ import XCTest
             attendre(0.8)
         }
         commandes()
-        if toucher(a.buttons["Réglages de la vidéo"].firstMatch, "réglages de la vidéo") {
-            photo("24-lecteur-reglages", apres: 1.2)
+        // L’un rend parfois ce que l’autre rate : on passe de l’un à l’autre à la main.
+        for (nom, vlc) in [("VLC", true), ("iPhone", false)] {
+            commandes()
+            guard toucher(a.buttons["Réglages de la vidéo"].firstMatch, "réglages de la vidéo") else { break }
+            photo(vlc ? "24-lecteur-reglages" : "24-lecteur-reglages-vlc", apres: 1.2)
+            toucher(a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", nom)).firstMatch, "lecteur \(nom)")
+            attendre(1)
             point(0.2, 0.5).tap()
-            attendre(0.6)
+            attendre(vlc ? 5 : 2)
+            XCTAssertEqual(parVlc(vlc ? 8 : 1.5), vlc, "le lecteur choisi n’a pas pris la suite")
         }
         commandes()
         if toucher(a.buttons["Sur la télé"].firstMatch, "sur la télé") {

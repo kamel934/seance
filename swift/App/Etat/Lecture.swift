@@ -11,6 +11,7 @@ import VelvoCoeur
     @ObservationIgnored private(set) lazy var vlc: PiloteVLC = PiloteVLC { [unowned self] in seance.signaler($0) }
     @ObservationIgnored private(set) lazy var lien: LienGoogle = LienGoogle { [unowned self] in tele.signaler($0) }
     @ObservationIgnored private(set) lazy var ecranVerrouille: EcranVerrouille = EcranVerrouille(self)
+    @ObservationIgnored private var derangements: Derangements?
 
     /// Le lecteur couvre l’écran.
     var pleinEcran = false
@@ -25,7 +26,7 @@ import VelvoCoeur
     init(_ m: Modele) { modele = m }
 
     private func creerSeance() -> Seance {
-        Seance(Seance.Dehors(
+        let s = Seance(Seance.Dehors(
             pilote: { [unowned self] m -> any Pilote in if m == .apple { apple } else { vlc } },
             essais: { [unowned self] in essais($0) },
             sonder: { await Reseau().sonder($0.adresse, entetes: $0.entetes) },
@@ -34,6 +35,8 @@ import VelvoCoeur
             langues: { [unowned self] in modele.prefs.languesLecture },
             retenir: { [unowned self] in modele.prefs.languesLecture = $0 },
             patience: Self.patience))
+        derangements = Derangements(s)
+        return s
     }
     /// Un iPhone simulé n’a pas de carte graphique : une vidéo met bien plus longtemps à y démarrer.
     private static var patience: Double {

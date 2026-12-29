@@ -142,6 +142,12 @@ public struct Langues: Codable, Sendable, Equatable {
     @ObservationIgnored private var note = Date.distantPast
     @ObservationIgnored private var cible: (position: Double, jusque: Date)?
     @ObservationIgnored private var langueMise = (audio: false, textes: false)
+    /// Un appel l’a mise en pause : elle repartira d’elle-même après.
+    @ObservationIgnored private var coupee = false
+    /// Elle s’est arrêtée pendant une pause : rien ne repart avant qu’on le demande.
+    @ObservationIgnored private var aRelancer = false
+    /// Un refus du serveur a déjà eu son second tour.
+    @ObservationIgnored private var insiste = false
 
     public init(_ dehors: Dehors) { self.dehors = dehors }
 
@@ -157,7 +163,7 @@ public struct Langues: Codable, Sendable, Equatable {
         // La vitesse choisie vaut pour toute la série, pas pour le film d’après.
         if !m.memeOeuvre(media) { vitesse = 1 }
         liste = dehors.essais(m)
-        (rang, reprises, aLu, echecs) = (0, 0, false, [])
+        (rang, reprises, aLu, echecs, coupee, insiste) = (0, 0, false, [], false, false)
         note = dehors.maintenant()
         (media, self.muet, joue, position, duree, charge, imageMax) = (m, muet, true, m.depart, 0, 0, nil)
         lancer()
@@ -169,27 +175,43 @@ public struct Langues: Codable, Sendable, Equatable {
         arreter()
         ouverture += 1
         pilote?.vider()
-        aLu = false
+        (aLu, coupee) = (false, false)
         (media, essai, panne, phase, joue, position, duree, charge) = (nil, nil, nil, .repos, false, 0, 0, 0)
         (audio, sousTitres, images, image, imageMax, surTele, vitesse) = ([], [], [], nil, nil, false, 1)
     }
 
     public func basculer() {
+        coupee = false
         if phase == .panne { return reessayer() }
         if phase == .fin {
             (joue, position) = (true, 0)
             return lancer()
         }
         joue.toggle()
-        if joue { pilote?.lire() } else {
+        if joue { if aRelancer { lancer() } else { pilote?.lire() } } else {
             pilote?.pause()
             noter()
         }
     }
 
+    /// Un appel, une alarme : la vidéo s’arrête.
+    public func interrompre() {
+        guard joue else { return }
+        basculer()
+        coupee = true
+    }
+
+    /// `reprendre` : l’iPhone propose de repartir. Une pause voulue, elle, reste une pause.
+    public func finInterruption(reprendre: Bool) {
+        guard coupee else { return }
+        coupee = false
+        if !reprendre || joue { return }
+        if enDirect { versDirect() } else { basculer() }
+    }
+
     public func reessayer() {
         guard media != nil else { return }
-        (rang, reprises, aLu, joue, echecs) = (0, 0, false, true, [])
+        (rang, reprises, aLu, joue, echecs, insiste) = (0, 0, false, true, [], false)
         lancer()
     }
 
@@ -248,6 +270,18 @@ public struct Langues: Codable, Sendable, Equatable {
     public func choisirImage(_ max: CGSize?) {
         imageMax = max
         pilote?.image(max)
+    }
+
+    /// Les lecteurs qui peuvent essayer cette vidéo, dans cette version.
+    public var lecteurs: [Moteur] { [Moteur.apple, .vlc].filter { m in liste.contains { $0.moteur == m && $0.version == essai?.version } } }
+
+    /// La même vidéo au même endroit, avec l’autre lecteur : l’un rend parfois ce que l’autre rate.
+    public func choisirLecteur(_ m: Moteur) {
+        guard let e = essai, e.moteur != m, let i = liste.firstIndex(where: { $0.moteur == m && $0.version == e.version }) else { return }
+        noter()
+        arreter()
+        (rang, reprises, aLu, joue, echecs) = (i, 0, false, true, [Echec(e, sansImage: true, voulu: true)])
+        lancer()
     }
 
     /// La même vidéo dans une autre version, au même endroit.
@@ -322,7 +356,7 @@ public struct Langues: Codable, Sendable, Equatable {
         let e = liste[rang]
         if let ancien = essai, ancien.moteur != e.moteur { dehors.pilote(ancien.moteur).vider() }
         relance?.cancel()
-        (depuis, cible, langueMise, sourd, tient, debut) = (nil, nil, (false, false), false, false, position)
+        (depuis, cible, langueMise, sourd, tient, debut, aRelancer) = (nil, nil, (false, false), false, false, position, false)
         (essai, phase, panne, audio, sousTitres, images, image) = (e, .chargement, nil, [], [], [], nil)
         let p = dehors.pilote(e.moteur)
         p.muet(muet)
@@ -348,7 +382,8 @@ public struct Langues: Codable, Sendable, Equatable {
         phase = .chargement
         relance = Task { [weak self, dehors] in
             if attente > 0, (try? await dehors.dormir(attente)) == nil { return }
-            if !Task.isCancelled { self?.lancer() }
+            guard let self, !Task.isCancelled else { return }
+            if joue { lancer() } else { aRelancer = true }
         }
     }
 
@@ -365,11 +400,20 @@ public struct Langues: Codable, Sendable, Equatable {
         guard let media else { return }
         arreter()
         pilote?.vider()
-        essai = nil
+        (essai, phase) = (nil, .chargement)
         let celle = ouverture
         Task {
             let code = if let premier = liste.first { await dehors.sonder(premier) } else { Int?.none }
             guard celle == ouverture, sourd else { return }
+            // Beaucoup d’abonnements n’ouvrent qu’une lecture à la fois, et le serveur met quelques secondes à oublier la précédente.
+            if let code, estUnRefus(code), !insiste {
+                insiste = true
+                guard (try? await dehors.dormir(4)) != nil, celle == ouverture, sourd else { return }
+                if joue {
+                    rang = 0
+                    return lancer()
+                }
+            }
             (phase, panne, joue) = (.panne, direPanne(media.genre, code: code), false)
         }
     }
@@ -403,7 +447,7 @@ public struct Langues: Codable, Sendable, Equatable {
             depuis = premiere
             if t.timeIntervalSince(premiere) > 10 { reprises = 0 }
             if !tient, t.timeIntervalSince(premiere) > 5, let media, let essai {
-                tient = true
+                (tient, insiste) = (true, false)
                 // Un lecteur qui a trop tardé n’est en cause que si le suivant, lui, est parti vite : sinon, c’est le réseau.
                 dehors.montrer(media, essai, premiere.timeIntervalSince(lanceLe) < 8 ? echecs : echecs.filter { !$0.lent })
             }

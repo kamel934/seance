@@ -60,6 +60,17 @@ private func rater(_ h: inout HabitudesHls, _ v: Version, sansImage: Bool = fals
     #expect(moteurs(chaine(3), h) == [.apple, .vlc])
 }
 
+@Test func unLecteurChoisiALaMainLeReste() {
+    var h = HabitudesHls()
+    let l = essayer(chaine(1)), plusTard = Date().addingTimeInterval(400 * 86_400)
+    h.retenir(l[1], apres: [Echec(l[0], sansImage: true, voulu: true)])
+    rater(&h, chaine(2)) // une autre chaîne ne le fait pas oublier
+    #expect(moteurs(chaine(1), h, plusTard) == [.vlc, .apple])
+    #expect(moteurs(chaine(3), h) == [.apple, .vlc])
+    h.retenir(l[0], apres: [Echec(l[1], sansImage: true, voulu: true)])
+    #expect(moteurs(chaine(1), h) == [.apple, .vlc])
+}
+
 @Test func uneAutreVersionNeProuveRienContreLeHls() {
     // La 4K est en panne partout ; la HD, elle, a démarré du premier coup avec VLC.
     let quatreK = essayer(chaine(1)).map { Echec($0) }, hd = essayer(chaine(2))

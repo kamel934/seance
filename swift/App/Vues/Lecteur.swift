@@ -440,7 +440,7 @@ private struct VoletChaines: View {
     }
 }
 
-/// Image, langue, sous-titres, vitesse et version.
+/// Image, langue, sous-titres, vitesse, version et lecteur.
 private struct VoletReglages: View {
     @Environment(Modele.self) private var modele
 
@@ -470,6 +470,12 @@ private struct VoletReglages: View {
                                 s.changerVersion(v)
                             } label: { LigneVersion(v: v, active: v.signature == actuelle) }.buttonStyle(.plain)
                         }
+                    }
+                }
+                if s.lecteurs.count > 1 {
+                    groupe("Lecteur") {
+                        ligne("iPhone", s.essai?.moteur == .apple, "conseillé") { s.choisirLecteur(.apple) }
+                        ligne("VLC", s.essai?.moteur == .vlc, "si le son ou l’image manque") { s.choisirLecteur(.vlc) }
                     }
                 }
             }

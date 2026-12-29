@@ -62,11 +62,13 @@ public struct Echec: Sendable, Equatable {
     public var sansImage: Bool
     /// Rien n’est venu à temps, sans que le lecteur ait dit non.
     public var lent: Bool
-    public init(_ essai: Essai, sansImage: Bool = false, lent: Bool = false) { (self.essai, self.sansImage, self.lent) = (essai, sansImage, lent) }
+    /// L’autre lecteur a été choisi à la main.
+    public var voulu: Bool
+    public init(_ essai: Essai, sansImage: Bool = false, lent: Bool = false, voulu: Bool = false) { (self.essai, self.sansImage, self.lent, self.voulu) = (essai, sansImage, lent, voulu) }
 }
 
 /// Ce que l’iPhone n’a pas su montrer lui-même et que VLC a ouvert : une chaîne en H.265, un fournisseur qui annonce le HLS sans le servir.
-/// VLC y passe ensuite le premier, le temps d’une semaine.
+/// VLC y passe ensuite le premier, le temps d’une semaine ; pour de bon, si on l’a choisi à la main.
 public struct HabitudesHls: Codable, Sendable, Equatable {
     private struct Ratee: Codable, Sendable, Equatable {
         var source: String, date: Date
@@ -87,7 +89,7 @@ public struct HabitudesHls: Codable, Sendable, Equatable {
             reussites[v.source] = date
         } else if let r = echecs.first(where: { $0.essai.hls && $0.essai.version == v }) {
             ratees = ratees.filter { Self.recent($0.value.date, date) }
-            ratees[Self.cle(v)] = Ratee(source: v.source, date: date, format: r.sansImage || v.hevc || v.qualite == .uhd)
+            ratees[Self.cle(v)] = Ratee(source: v.source, date: r.voulu ? .distantFuture : date, format: r.sansImage || v.hevc || v.qualite == .uhd)
         }
     }
 
@@ -190,6 +192,9 @@ public struct Panne: Sendable, Equatable {
     /// Réessayer n’y changera rien.
     public var definitive = false
 }
+
+/// Le serveur ne veut pas, pour l’instant : trop de lectures à la fois, le plus souvent.
+func estUnRefus(_ code: Int) -> Bool { (400..<500).contains(code) && code != 404 && code != 410 }
 
 /// Pourquoi la vidéo ne démarre pas. `code` : réponse du serveur, 0 s’il se tait. `format` : AirPlay ne sait pas l’envoyer.
 public func direPanne(_ genre: GenreVideo, code: Int? = nil, format: String? = nil) -> Panne {

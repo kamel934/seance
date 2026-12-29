@@ -13,11 +13,54 @@ enum SessionSon {
     static func ouvrir() {
         file.async {
             let s = AVAudioSession.sharedInstance()
-            try? s.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            do { try s.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo) } catch { try? s.setCategory(.playback, mode: .moviePlayback) }
             try? s.setActive(true)
         }
     }
     static func fermer() { file.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } }
+}
+
+/// Un appel, une alarme, des écouteurs que l’on débranche : la vidéo s’arrête d’elle-même.
+final class Derangements {
+    private var suivis: Set<AnyCancellable> = []
+
+    init(_ seance: Seance) {
+        let n = NotificationCenter.default
+        n.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak seance] m in
+            guard let brut = m.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            if AVAudioSession.InterruptionType(rawValue: brut) == .began { return seance?.interrompre() ?? () }
+            let suite = AVAudioSession.InterruptionOptions(rawValue: m.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            seance?.finInterruption(reprendre: suite.contains(.shouldResume))
+        }.store(in: &suivis)
+        // Sans cela, le son passerait d’un coup sur le haut-parleur.
+        n.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak seance] m in
+            guard let brut = m.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt, let seance, seance.joue else { return }
+            if AVAudioSession.RouteChangeReason(rawValue: brut) == .oldDeviceUnavailable { seance.basculer() }
+        }.store(in: &suivis)
+        #if DEBUG
+        if let f = ProcessInfo.processInfo.environment["VELVO_ARRIVE"] { Self.imiter(f) }
+        #endif
+    }
+
+    #if DEBUG
+    /// Un iPhone simulé ne reçoit pas d’appel et n’a pas d’écouteurs : les essais écrivent dans ce fichier ce qui est censé arriver.
+    private static func imiter(_ fichier: String) {
+        Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let quoi = try? String(contentsOfFile: fichier, encoding: .utf8) else { continue }
+                try? FileManager.default.removeItem(atPath: fichier)
+                let n = NotificationCenter.default
+                switch quoi {
+                case "appel": n.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+                case "raccroche": n.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue, AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue])
+                case "debranche": n.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+                default: break
+                }
+            }
+        }
+    }
+    #endif
 }
 
 /// Le lecteur de l’iPhone : AirPlay, image dans l’image, Dolby et HDR.
