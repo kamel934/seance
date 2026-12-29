@@ -162,9 +162,9 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         lecteur.defaultRate = Float(voulue)
         // Une pause a pu être demandée entre-temps.
         if veut { lecteur.play() }
-        if e.hls, let a = i.asset as? AVURLAsset { reveiller(i, a, e) }
+        if #unavailable(iOS 27), e.hls, let a = i.asset as? AVURLAsset { reveiller(i, a, e) }
     }
-    /// Quand un serveur met plus longtemps à donner la liste d’une chaîne que ne dure un de ses morceaux, l’iPhone la redemande aussitôt, reçoit la même et n’avance plus.
+    /// Sous iOS 26, quand un serveur met plus longtemps à donner la liste d’une chaîne que ne dure un de ses morceaux, l’iPhone la redemande aussitôt, reçoit la même et n’avance plus.
     /// Le serveur, lui, est désormais prêt : il suffit de rouvrir.
     private func reveiller(_ i: AVPlayerItem, _ a: AVURLAsset, _ e: Essai) {
         let demande = ContinuousClock.now
