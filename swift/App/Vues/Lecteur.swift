@@ -45,6 +45,7 @@ struct Lecteur: View {
         .onChange(of: s.phase) { retarder() }
         .onChange(of: panneau) { retarder() }
         .onChange(of: glisse) { retarder() }
+        .onChange(of: visibles && panneau == nil, initial: true) { placerSousTitres() }
         .sheet(isPresented: $televiseurs) { ChoixTele(media: s.media) }
         .preferredColorScheme(.dark)
     }
@@ -58,6 +59,12 @@ struct Lecteur: View {
         #endif
         return 4
     }()
+
+    /// Les commandes prennent le bas de l’écran : les sous-titres passent au-dessus.
+    private func placerSousTitres() {
+        let l = modele.lecture
+        l.vlc.monterSousTitres(de: !visibles || panneau != nil ? 0 : l.seance.enDirect ? 84 : 48)
+    }
 
     private func montrer() {
         withAnimation(.easeOut(duration: 0.2)) { visibles = true }

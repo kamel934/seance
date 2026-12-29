@@ -35,6 +35,8 @@ struct Connexion: View {
             .padding(.bottom, 10)
             .opacity(ouvert ? 0 : 1).scaleEffect(ouvert ? 1.12 : 1)
         }
+        // Dès qu’il s’écarte, les touches vont à l’appli.
+        .allowsHitTesting(!ouvert)
         .onAppear { withAnimation(.smooth(duration: 0.9).delay(0.75)) { arrivee = true } }
         .sheet(item: $saisie) { s in
             FormulaireSource(depart: s.acces, erreur: s.erreur) { a in

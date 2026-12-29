@@ -24,6 +24,9 @@ final class PiloteVLC: Pilote {
     private var duree = 0.0
     /// Dernière position connue : VLC oublie la sienne en s’arrêtant.
     private var ici = 0.0
+    /// Le dernier saut, et si VLC a fini de charger depuis.
+    private var saut: Task<Void, Never>?
+    private var recharge = false
     var rouvrir: () -> Void = {}
     var ferme: () -> Void = {}
 
@@ -71,8 +74,27 @@ final class PiloteVLC: Pilote {
         lecteur?.pause()
     }
     func aller(_ s: Double) {
+        let ms = Int(s * 1000)
         ici = s
-        lecteur?.time = VLCTime(number: NSNumber(value: Int(s * 1000)))
+        lecteur?.time = VLCTime(number: NSNumber(value: ms))
+        suivreLeSaut(vers: Double(ms))
+    }
+    /// VLC annonce parfois la fin d’un saut avant son début, et croit ensuite qu’il dure toujours : son heure reste sur l’arrivée pendant que le film avance.
+    private func suivreLeSaut(vers arrivee: Double) {
+        recharge = false
+        saut?.cancel()
+        saut = Task { [weak self] in
+            // Une seconde sur place alors que le film joue : l’heure est figée. Dix secondes sans que cela arrive : tout va bien.
+            var fige = 0, reste = 40
+            while fige < 4, reste > 0 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self, let l = lecteur, let t = l.time.value?.doubleValue else { return }
+                if !recharge || !l.isPlaying { continue }
+                fige = abs(t - arrivee) <= 1 ? fige + 1 : 0
+                reste -= 1
+            }
+            if fige == 4, let l = self?.lecteur, l.responds(to: NSSelectorFromString("setSeeking:")) { l.setValue(false, forKey: "seeking") }
+        }
     }
     func muet(_ oui: Bool) {
         coupe = oui
@@ -95,6 +117,7 @@ final class PiloteVLC: Pilote {
 
     private func lacher() {
         guard lecteur != nil else { return }
+        saut?.cancel()
         lecteur?.delegate = nil
         let partant = Partant(&lecteur)
         DispatchQueue.global(qos: .userInitiated).async(group: partants) { partant.arreter() }
@@ -135,9 +158,13 @@ final class PiloteVLC: Pilote {
         guard lance, let ms = lecteur?.time.value?.doubleValue else { return }
         ici = ms / 1000
         signaler(.temps(position: ici, charge: ici, duree: duree))
+        dessin.placerSousTitres()
     }
     /// De 0 à 1.
-    fileprivate func charge(_ v: Float) { if lance { signaler(v < 1 ? .attente : .pret) } }
+    fileprivate func charge(_ v: Float) {
+        if v >= 1 { recharge = true }
+        if lance { signaler(v < 1 ? .attente : .pret) }
+    }
     fileprivate func longueur(_ ms: Int64) {
         duree = Double(ms) / 1000
         dessin.duree = ms
@@ -158,6 +185,8 @@ final class PiloteVLC: Pilote {
 
     var enPetit: Bool { dessin.enPetit }
     func rapetisser() { dessin.rapetisser() }
+    /// Quand les commandes prennent le bas de l’écran, les sous-titres montent d’autant.
+    func monterSousTitres(de h: CGFloat) { dessin.monterSousTitres(de: h) }
 
     fileprivate var joue: Bool { lecteur?.isPlaying == true }
     fileprivate var saute: Bool { lecteur?.isSeekable == true && duree > 0 }
@@ -223,6 +252,16 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
         for v in subviews { v.frame = bounds }
     }
 
+    private var hauteur: CGFloat = 0
+    func monterSousTitres(de h: CGFloat) {
+        hauteur = h
+        UIView.animate(withDuration: 0.25) { self.placerSousTitres() }
+    }
+    /// VLC les écrit dans une vue à lui, posée sur l’image, qu’il refait à chaque vidéo.
+    func placerSousTitres() {
+        for v in subviews.flatMap(\.subviews) where String(describing: type(of: v)).contains("Subpicture") { v.transform = CGAffineTransform(translationX: 0, y: -hauteur) }
+    }
+
     func rapetisser() { enPetit ? fenetre?.stopPictureInPicture() : fenetre?.startPictureInPicture() }
     func fermerPetite() { if enPetit { fenetre?.stopPictureInPicture() } }
     func rafraichir() { fenetre?.invalidatePlaybackState() }
@@ -285,6 +324,7 @@ final class PiloteVLC: Pilote {
     func image(_: CGSize?) {}
     func vider() {}
     func rapetisser() {}
+    func monterSousTitres(de _: CGFloat) {}
 }
 struct VueVLC: View {
     let pilote: PiloteVLC

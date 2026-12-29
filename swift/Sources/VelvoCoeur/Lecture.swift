@@ -41,16 +41,76 @@ private func essais(_ genre: GenreVideo, _ v: Version, _ source: Source) -> [Ess
         return (luParApple(ext) ? [essai(a, .apple, hls: ext == "m3u8")] : []) + [essai(a, .vlc)]
     }
     guard let a = v.adresse else { return [] }
-    var l: [Essai] = []
-    if genre == .direct, let x = commeXtream.premier(a) { l.append(essai("\(x[1] ?? "")/live/\(x[2] ?? "")/\(x[3] ?? "")/\(x[4] ?? "").m3u8", .apple, hls: true)) }
-    else if a.lowercased().hasPrefix("http"), v.ext.map(luParApple) ?? (genre == .direct) { l.append(essai(a, .apple, hls: v.ext == nil || v.ext == "m3u8")) }
-    return l + [essai(a, .vlc)]
+    let brut = essai(a, .vlc)
+    var apple: Essai?
+    if genre == .direct, let x = commeXtream.premier(a) { apple = essai("\(x[1] ?? "")/live/\(x[2] ?? "")/\(x[3] ?? "")/\(x[4] ?? "").m3u8", .apple, hls: true) }
+    else if a.lowercased().hasPrefix("http"), v.ext.map(luParApple) ?? (genre == .direct) { apple = essai(a, .apple, hls: v.ext == nil || v.ext == "m3u8") }
+    guard let apple else { return [brut] }
+    return [apple, brut]
 }
 
 /// Tout ce qu’il est raisonnable d’essayer, dans l’ordre ; vide si rien n’est lisible ici.
 public func essais(_ genre: GenreVideo, _ versions: [Version], _ sources: [Source], choisie: Version? = nil) -> [Essai] {
     let ordre = choisie.map { c in [c] + versions.filter { $0 != c } } ?? versions
     return ordre.flatMap { v in sources.first { $0.id == v.source }.map { essais(genre, v, $0) } ?? [] }
+}
+
+/// Un essai qui n’a rien donné.
+public struct Echec: Sendable, Equatable {
+    public var essai: Essai
+    /// Le son passait, pas l’image : le lecteur ne connaît pas ce format.
+    public var sansImage: Bool
+    public init(_ essai: Essai, sansImage: Bool = false) { (self.essai, self.sansImage) = (essai, sansImage) }
+}
+
+/// Ce que l’iPhone n’a pas su montrer lui-même et que VLC a ouvert : une chaîne en H.265, un fournisseur qui annonce le HLS sans le servir.
+/// VLC y passe ensuite le premier, le temps d’une semaine.
+public struct HabitudesHls: Codable, Sendable, Equatable {
+    private struct Ratee: Codable, Sendable, Equatable {
+        var source: String, date: Date
+        /// C’est le format de la chaîne qui coince, pas le fournisseur.
+        var format: Bool
+    }
+    /// Par chaîne.
+    private var ratees: [String: Ratee] = [:]
+    /// Par fournisseur : la dernière fois que le HLS a marché.
+    private var reussites: [String: Date] = [:]
+    public init() {}
+
+    /// `e` montre une image ; les autres, avant lui, n’avaient rien donné.
+    public mutating func retenir(_ e: Essai, apres echecs: [Echec], date: Date = Date()) {
+        guard let v = e.version else { return }
+        if e.hls {
+            ratees[Self.cle(v)] = nil
+            reussites[v.source] = date
+        } else if let r = echecs.first(where: { $0.essai.hls && $0.essai.version == v }) {
+            ratees = ratees.filter { Self.recent($0.value.date, date) }
+            ratees[Self.cle(v)] = Ratee(source: v.source, date: date, format: r.sansImage || v.hevc || v.qualite == .uhd)
+        }
+    }
+
+    /// Les mêmes essais, avec VLC d’abord là où l’iPhone n’a rien montré.
+    public func ranger(_ l: [Essai], date: Date = Date()) -> [Essai] {
+        var r = l
+        for i in r.indices.dropLast() where r[i].hls && !r[i + 1].hls {
+            if let v = r[i].version, v == r[i + 1].version, vlcDAbord(v, date) { r.swapAt(i, i + 1) }
+        }
+        return r
+    }
+
+    /// Deux chaînes ordinaires ratées sans une réussite depuis : c’est le fournisseur.
+    private func vlcDAbord(_ v: Version, _ date: Date) -> Bool {
+        if let r = ratees[Self.cle(v)], Self.recent(r.date, date) { return true }
+        let depuis = reussites[v.source] ?? .distantPast
+        return ratees.values.filter { $0.source == v.source && !$0.format && $0.date > depuis && Self.recent($0.date, date) }.count >= 2
+    }
+
+    private static func recent(_ d: Date, _ maintenant: Date) -> Bool { maintenant.timeIntervalSince(d) < 7 * 86_400 }
+    /// Une empreinte, jamais l’adresse : elle contient souvent les codes.
+    private static func cle(_ v: Version) -> String {
+        let n = (v.flux ?? v.adresse ?? "").utf8.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+        return v.source + "|" + String(n, radix: 36)
+    }
 }
 
 public struct EssaiTele: Sendable, Equatable {

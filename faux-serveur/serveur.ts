@@ -31,9 +31,11 @@ export interface Options {
   volume?: number;
   /** Tous les pays, comme chez un grand fournisseur. */
   monde?: boolean;
+  /** Écrit chaque vidéo demandée, avec l’heure. */
+  bavard?: boolean;
 }
 
-export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, monde = false }: Options = {}) {
+export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, monde = false, bavard = false }: Options = {}) {
   const f = monde ? creerMonde(volume) : creerFournisseur(volume);
   /** Toutes les adresses demandées, pour vérifier ce que l’appli fait vraiment. */
   const journal: string[] = [];
@@ -90,8 +92,32 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     envoyer();
   }
 
+  /** Le même segment, dont l’image est annoncée en H.265 : en HLS, l’iPhone n’en lit alors que le son. */
+  function enH265(ts: Buffer): Buffer {
+    const b = Buffer.from(ts);
+    const saut = (o: number) => 4 + ((b[o + 3] ?? 0) & 0x20 ? 1 + (b[o + 4] ?? 0) : 0);
+    let table = -1;
+    for (let o = 0; o + 188 <= b.length; o += 188) {
+      const pid = b.readUInt16BE(o + 1) & 0x1fff;
+      if (!((b[o + 1] ?? 0) & 0x40) || (pid !== 0 && pid !== table)) continue;
+      const s = o + saut(o) + 1 + (b[o + saut(o)] ?? 0);
+      if (pid === 0) table = b.readUInt16BE(s + 10) & 0x1fff;
+      else {
+        const fin = s + 3 + (b.readUInt16BE(s + 1) & 0xfff) - 4;
+        for (let i = s + 12 + (b.readUInt16BE(s + 10) & 0xfff); i < fin; i += 5 + (b.readUInt16BE(i + 3) & 0xfff)) if (b[i] === 0x1b) b[i] = 0x24;
+        let crc = 0xffffffff;
+        for (let i = s; i < fin; i++) {
+          crc ^= (b[i] ?? 0) << 24;
+          for (let k = 0; k < 8; k++) crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
+        }
+        b.writeUInt32BE(crc >>> 0, fin);
+      }
+    }
+    return b;
+  }
+
   /** Direct sans fin : les mêmes segments en boucle, avec une fenêtre glissante. */
-  function playlistDirect(base: string): string {
+  function playlistDirect(base: string, dossier = 'hls'): string {
     const total = segments.reduce((s, x) => s + x.duree, 0);
     const t = Date.now() / 1000;
     const boucles = Math.floor(t / total);
@@ -104,7 +130,7 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
       const s = segments[((k % segments.length) + segments.length) % segments.length];
       if (!s) continue;
       if (k % segments.length === 0) lignes.push('#EXT-X-DISCONTINUITY');
-      lignes.push(`#EXTINF:${s.duree.toFixed(3)},`, `${base}/hls/${s.fichier}`);
+      lignes.push(`#EXTINF:${s.duree.toFixed(3)},`, `${base}/${dossier}/${s.fichier}`);
     }
     return lignes.join('\n') + '\n';
   }
@@ -119,16 +145,19 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     const image = (nom: string) => (nom ? `${base}/images/${nom}.webp` : '');
     const chemin = decodeURIComponent(u.pathname);
     if (!chemin.startsWith('/images/')) journal.push(chemin + u.search);
+    if (bavard && /^\/(hls|h265)\/|\/secret\/\d+/.test(chemin)) console.log(new Date().toISOString().slice(11, 23), req.method, chemin, req.headers.range ?? '');
     if ([...pannes].some((p) => chemin.includes(p) || u.search.includes(p))) return repondre(res, 500, 'panne', 'text/plain');
 
     if (chemin.startsWith('/images/')) return fichier(req, res, join(IMAGES, chemin.slice(8).replace(/[^\w.-]/g, '')), 'image/webp');
     if (chemin.startsWith('/hls/')) return fichier(req, res, join(VIDEO, chemin.slice(5).replace(/[^\w.-]/g, '')), chemin.endsWith('.ts') ? 'video/mp2t' : 'video/mp4');
 
+    if (chemin.startsWith('/h265/')) return repondre(res, 200, enH265(readFileSync(join(VIDEO, chemin.slice(6).replace(/[^\w.-]/g, '')))), 'video/mp2t');
+
     const flux = /^\/(?:(live|movie|series)\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.(\w+))?$/.exec(chemin);
     if (flux) {
-      const [, genre = 'live', utilisateur, mdp, , ext] = flux;
+      const [, genre = 'live', utilisateur, mdp, id, ext] = flux;
       if (mdp !== 'secret' || utilisateur === 'expire') return repondre(res, 403, 'interdit', 'text/plain');
-      if (genre === 'live') return ext === 'm3u8' ? repondre(res, 200, playlistDirect(base), 'application/vnd.apple.mpegurl') : directContinu(req, res);
+      if (genre === 'live') return ext === 'm3u8' ? repondre(res, 200, playlistDirect(base, f.direct.some((c) => String(c.id) === id && /HEVC/.test(c.nom)) ? 'h265' : 'hls'), 'application/vnd.apple.mpegurl') : directContinu(req, res);
       return ext === 'mkv' ? fichier(req, res, filmMkv(), 'video/x-matroska') : fichier(req, res, join(VIDEO, 'film.mp4'), 'video/mp4');
     }
 
@@ -139,8 +168,7 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     if (chemin === '/player_api.php') return api(res, u, base, valide, utilisateur, image);
     if (chemin === '/xmltv.php' || chemin === '/guide.xml' || chemin === '/guide.xml.gz') {
       if (chemin === '/xmltv.php' && !valide) return repondre(res, 403, 'interdit', 'text/plain');
-      const dixaine = Math.floor(Date.now() / 600_000);
-      if (guide?.dixaine !== dixaine) guide = { dixaine, xml: xmltv() };
+      if (!guide || Date.now() - guide.ne > 3_000_000) guide = { ne: Date.now(), xml: xmltv() };
       if (!chemin.endsWith('.gz')) return repondre(res, 200, guide.xml, 'text/xml; charset=utf-8');
       return repondre(res, 200, (guide.gz ??= gzipSync(guide.xml)), 'application/gzip');
     }
@@ -207,8 +235,8 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     }
   }
 
-  // Long à écrire, il est gardé dix minutes.
-  let guide: { dixaine: number; xml: string; gz?: Buffer } | undefined;
+  // Long à écrire, et rien d’autre ne répond pendant ce temps : il est gardé cinquante minutes.
+  let guide: { ne: number; xml: string; gz?: Buffer } | undefined;
   const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   function xmltv(): string {
     const maintenant = Math.floor(Date.now() / 1000);
@@ -234,6 +262,6 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
 }
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
-  const s = await demarrer({ port: Number(process.argv[2] ?? 8090), hote: '0.0.0.0', volume: Number(process.argv[3] ?? 6000), monde: process.argv[4] === 'monde' });
+  const s = await demarrer({ port: Number(process.argv[2] ?? 8090), hote: '0.0.0.0', volume: Number(process.argv[3] ?? 6000), monde: process.argv[4] === 'monde', bavard: true });
   console.log(`Faux serveur prêt sur ${s.url}, compte demo / secret`);
 }

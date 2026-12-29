@@ -21,6 +21,7 @@ import Testing
     let apple = FauxLecteur(), vlc = FauxLecteur()
     var t = Date(timeIntervalSince1970: 1_000_000)
     var notes: [Double] = []
+    var montres: [String] = []
     var langues = Langues()
     var code = 404
     var seance: Seance!
@@ -31,6 +32,7 @@ import Testing
             essais: { m in ["a", "b"].map { Essai(adresse: "\(m.cle)-\($0)", moteur: $0 == "a" ? .apple : .vlc, hls: false) } },
             sonder: { [self] _ in code },
             noter: { [self] _, p, _ in notes.append(p) },
+            montrer: { [self] _, e, echecs in montres.append(([e.adresse] + echecs.map { $0.essai.adresse + ($0.sansImage ? " sans image" : " en panne") }).joined(separator: ", ")) },
             langues: { [self] in langues },
             retenir: { [self] in langues = $0 },
             maintenant: { [self] in t },
@@ -57,6 +59,44 @@ import Testing
     await b.laisser()
     #expect(b.seance.phase == .panne)
     #expect(b.seance.panne?.titre == "Ce film n’est plus sur le serveur")
+}
+
+@MainActor @Test func uneImageQuiTientDitCeQuiNAvaitRienDonne() async {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "direct:1", genre: .direct, titre: "Une"))
+    b.seance.signaler(.erreur)
+    await b.laisser()
+    for p in 1...4 { b.temps(Double(p)) }
+    #expect(b.montres.isEmpty)
+    for p in 5...20 { b.temps(Double(p)) }
+    #expect(b.montres == ["direct:1-b, direct:1-a en panne"])
+}
+
+@MainActor @Test func leSonSansImagePasseAuLecteurSuivantDepuisLeDebut() async {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X", depart: 120))
+    b.temps(121)
+    b.temps(122)
+    b.seance.signaler(.sansImage)
+    #expect(b.vlc.charges == ["charger film:x-b à 120"])
+    #expect(b.apple.ordres.last == "vider")
+    for p in 121...130 { b.temps(Double(p)) }
+    #expect(b.montres == ["film:x-b, film:x-a sans image"])
+}
+
+@MainActor @Test func uneRadioNAPasDImageEtSEcoute() async {
+    let b = Banc()
+    b.seance.ouvrir(Media(cle: "direct:9", genre: .direct, titre: "Radio"))
+    b.temps(1)
+    b.seance.signaler(.sansImage)
+    b.seance.signaler(.pret)
+    b.temps(1)
+    b.temps(2)
+    b.seance.signaler(.sansImage)
+    await b.laisser()
+    #expect(b.vlc.charges.count == 1)
+    #expect(b.seance.phase == .lecture)
+    #expect(b.seance.joue)
 }
 
 @MainActor @Test func unFluxQuiMarchaitEstRelanceAuMemeEndroit() async {

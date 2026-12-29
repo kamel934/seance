@@ -40,7 +40,8 @@ final class DelegueAppli: NSObject, UIApplicationDelegate {
                     c = v.presentedViewController
                 }
             }
-            s.requestGeometryUpdate(.iOS(interfaceOrientations: oui ? .landscape : .portrait)) { _ in }
+            // Un refus arrive d’un autre fil que le principal : sans `@Sendable`, Swift arrêterait l’appli.
+            s.requestGeometryUpdate(.iOS(interfaceOrientations: oui ? .landscape : .portrait)) { @Sendable _ in }
         }
     }
 
@@ -59,10 +60,11 @@ struct Racine: View {
     @State private var rideau: Bool?
 
     var body: some View {
+        let devant = rideau ?? modele.sources.isEmpty
         ZStack {
             Teinte.fond.ignoresSafeArea()
-            if !modele.sources.isEmpty { Onglets() }
-            if rideau ?? modele.sources.isEmpty { Connexion { rideau = false }.zIndex(1) }
+            if !modele.sources.isEmpty { Onglets().accessibilityHidden(devant) }
+            if devant { Connexion { rideau = false }.zIndex(1) }
         }
         .onAppear { rideau = modele.sources.isEmpty }
         .onChange(of: modele.sources.isEmpty) { if modele.sources.isEmpty { rideau = true } }
@@ -112,7 +114,7 @@ struct Onglets: View {
         .modifier(BarreTele())
         .environment(navigation)
         // Ces pages se regardent debout : pendant que le lecteur est couché, elles ne changent pas de mise en page.
-        .environment(\.horizontalSizeClass, .compact).environment(\.verticalSizeClass, .regular)
+        .environment(\.horizontalSizeClass, .compact).environment(\.verticalSizeClass, .regular).environment(\.recouvert, lecture.pleinEcran)
         .fullScreenCover(isPresented: $lecture.pleinEcran) { Lecteur().environment(modele).font(.velvo(17)) }
         .sheet(isPresented: $lecture.telecommande) { Telecommande().environment(modele).font(.velvo(17)) }
         .alert("Les notifications sont coupées", isPresented: $rappels.refuse) {

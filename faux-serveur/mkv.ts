@@ -109,12 +109,17 @@ export function fabriquerMkv(film: Buffer): Buffer {
   const images = morceaux(film, image), sons = morceaux(film, son);
   const duree = sons.at(-1)!.ms;
 
+  /** Durée d’une image ou d’un bout de son. Sans elle, VLC croit à une coupure entre deux images complètes et lit tout le film d’un trait. */
+  const pas = (trak: Buffer) => {
+    const echelle = boites(trak, 'mdia/mdhd')[0]!.readUInt32BE(12), duree = boites(trak, 'mdia/minf/stbl/stts')[0]!.readUInt32BE(12);
+    return el(0x23e383, entier(Math.round((duree * 1e9) / echelle)));
+  };
   const piste = (n: number, type: number, codec: string, langue: string, nom: string, defaut: boolean, ...plus: Buffer[]) =>
     el(0xae, el(0xd7, entier(n)), el(0x73c5, entier(n)), el(0x83, entier(type)), el(0x88, entier(defaut ? 1 : 0)), el(0x9c, entier(0)), el(0x22b59c, texte(langue)), ...(nom ? [el(0x536e, texte(nom))] : []), el(0x86, texte(codec)), ...plus);
-  const voix = [el(0x63a2, reglageSon), el(0xe1, el(0xb5, reel(44100)), el(0x9f, entier(aac.readUInt16BE(16))))];
+  const voix = [pas(son), el(0x63a2, reglageSon), el(0xe1, el(0xb5, reel(44100)), el(0x9f, entier(aac.readUInt16BE(16))))];
   const tracks = el(
     0x1654ae6b,
-    piste(1, 1, 'V_MPEG4/ISO/AVC', 'und', '', true, el(0x63a2, reglageImage), el(0xe0, el(0xb0, entier(avc.readUInt16BE(24))), el(0xba, entier(avc.readUInt16BE(26))))),
+    piste(1, 1, 'V_MPEG4/ISO/AVC', 'und', '', true, pas(image), el(0x63a2, reglageImage), el(0xe0, el(0xb0, entier(avc.readUInt16BE(24))), el(0xba, entier(avc.readUInt16BE(26))))),
     piste(2, 2, 'A_AAC', 'fre', '', true, ...voix),
     piste(3, 2, 'A_AAC', 'eng', '', false, ...voix),
     piste(4, 17, 'S_TEXT/UTF8', 'fre', '', false),

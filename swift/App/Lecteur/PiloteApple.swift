@@ -33,6 +33,8 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     private var maximum: CGSize?
     private var pret = false
     private var veut = false
+    /// Battements de son passés sans image ; `nil` : elle est venue, ou on ne l’attend plus.
+    private var noir: Int?
     private var petite: AVPictureInPictureController?
     private var pauseLongue: Task<Void, Never>?
     private var teleFinie: Task<Void, Never>?
@@ -61,7 +63,7 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         guard let u = URL(string: e.adresse) else { return signaler(.erreur) }
         SessionSon.ouvrir()
         self.depart = depart
-        veut = true
+        (veut, noir) = (true, 0)
         let i = AVPlayerItem(asset: AVURLAsset(url: u, options: e.entetes.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": e.entetes]))
         i.audioTimePitchAlgorithm = .timeDomain
         if let maximum { i.preferredMaximumResolution = maximum }
@@ -167,6 +169,22 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         let charge = i.loadedTimeRanges.map(\.timeRangeValue).filter { $0.start.seconds <= t + 1 }.map(\.end.seconds).max() ?? t
         let d = i.duration.seconds
         signaler(.temps(position: t, charge: charge, duree: d.isFinite ? d : 0))
+        guetterImage(i)
+    }
+
+    /// H.265 en morceaux TS, MPEG-2 : l’iPhone en joue le son et laisse l’écran noir, sans un mot.
+    private func guetterImage(_ i: AVPlayerItem) {
+        guard let n = noir else { return }
+        if i.presentationSize != .zero { return noir = nil }
+        // Sur une télé ou écran éteint, l’absence d’image ne prouve rien.
+        if lecteur.timeControlStatus != .playing || lecteur.isExternalPlaybackActive || UIApplication.shared.applicationState != .active { return }
+        // Une piste d’image est annoncée : elle a droit à plus de temps.
+        let annoncee = i.tracks.contains { $0.assetTrack?.mediaType == .video }
+        noir = n + 1
+        if n >= (annoncee ? 24 : 8) {
+            noir = nil
+            signaler(.sansImage)
+        }
     }
 
     private func lirePistes(_ i: AVPlayerItem) async {
@@ -285,9 +303,10 @@ final class EcranVerrouille {
         if pose { return }
         pose = true
         let c = MPRemoteCommandCenter.shared()
-        func ordre(_ o: MPRemoteCommand, _ faire: @escaping (Seance) -> Void) {
-            o.addTarget { [weak self] _ in
-                MainActor.assumeIsolated { if let s = self?.lecture.seance { faire(s) } }
+        // Rien ne promet que ces ordres arrivent par le fil principal.
+        func ordre(_ o: MPRemoteCommand, _ faire: @escaping @MainActor (Seance) -> Void) {
+            o.addTarget { @Sendable [weak self] _ in
+                Task { @MainActor [weak self] in if let s = self?.lecture.seance { faire(s) } }
                 return .success
             }
         }
@@ -297,14 +316,14 @@ final class EcranVerrouille {
         (c.skipForwardCommand.preferredIntervals, c.skipBackwardCommand.preferredIntervals) = ([10], [10])
         ordre(c.skipForwardCommand) { $0.sauter(10) }
         ordre(c.skipBackwardCommand) { $0.sauter(-10) }
-        c.changePlaybackPositionCommand.addTarget { [weak self] e in
-            let t = (e as? MPChangePlaybackPositionCommandEvent)?.positionTime ?? 0
-            MainActor.assumeIsolated { self?.lecture.seance.aller(t) }
+        c.changePlaybackPositionCommand.addTarget { @Sendable [weak self] e in
+            guard let t = (e as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .commandFailed }
+            Task { @MainActor [weak self] in self?.lecture.seance.aller(t) }
             return .success
         }
         for (o, pas) in [(c.nextTrackCommand, 1), (c.previousTrackCommand, -1)] {
-            o.addTarget { [weak self] _ in
-                MainActor.assumeIsolated {
+            o.addTarget { @Sendable [weak self] _ in
+                Task { @MainActor [weak self] in
                     guard let l = self?.lecture else { return }
                     if l.seance.enDirect { l.zapper(pas) } else if pas == 1 { l.passerAuSuivant() } else { l.seance.aller(0) }
                 }

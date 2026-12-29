@@ -72,7 +72,7 @@ jobs:
           - { partie: accueil, essais: test1MauvaisCodes test2Connexion test3Accueil test8Pages }
           - { partie: direct, essais: test2Connexion test4Direct test5Lecteur }
           - { partie: films, essais: test2Connexion test6Films test7Film }
-          - { partie: vlc, essais: testVlcDirect testVlcFilm }
+          - { partie: vlc, essais: testVlcDirect testVlcFilm testVlcSecours }
           - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
     steps:
       - uses: actions/checkout@v7
@@ -154,8 +154,10 @@ jobs:
             couper demo PresetHighestQuality && couper demo-legere Preset1920x1080 || { avconvert --help 2>&1 | head -40; cp brut.mp4 "$RUNNER_TEMP/photos/demo-brute.mp4"; }
           fi
           grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" essais.log | sort -u | head -80
-          cp essais.log "$RUNNER_TEMP/photos/essais-$PARTIE.log"
+          cp essais.log "$RUNNER_TEMP/photos/essais-$PARTIE.log"; cp "$RUNNER_TEMP/serveur.log" "$RUNNER_TEMP/photos/serveur-$PARTIE.log"
           find ~/Library/Logs/DiagnosticReports -name 'Velvo*' -exec cp {} "$RUNNER_TEMP/photos/" \;
+          # Un plantage de l’appli compte toujours, même quand le second essai passe.
+          if ls "$RUNNER_TEMP"/photos/Velvo-*.ips > /dev/null 2>&1; then echo "error: l’appli a planté"; code=1; fi
           cd "$RUNNER_TEMP/photos" && for f in *.png; do case "$f" in *arbre*) mv "$f" "${f%.png}.txt";; *) sips -s format jpeg -s formatOptions 88 "$f" --out "${f%.png}.jpg" > /dev/null && rm "$f";; esac; done
           ls -la
           exit $code

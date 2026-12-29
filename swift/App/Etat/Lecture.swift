@@ -30,6 +30,7 @@ import VelvoCoeur
             essais: { [unowned self] in essais($0) },
             sonder: { await Reseau().sonder($0.adresse, entetes: $0.entetes) },
             noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
+            montrer: { [unowned self] m, e, echecs in if m.genre == .direct { modele.prefs.hls.retenir(e, apres: echecs) } },
             langues: { [unowned self] in modele.prefs.languesLecture },
             retenir: { [unowned self] in modele.prefs.languesLecture = $0 }))
     }
@@ -177,9 +178,10 @@ import VelvoCoeur
         // Un programme à revoir : le même existe en un seul fichier, que VLC sait lire.
         if let a = m.adresse {
             let v = m.versions.first
-            return [Essai(adresse: a, moteur: .apple, hls: true, entetes: v?.entetes ?? [:], version: v), Essai(adresse: String(a.dropLast(4)) + "ts", moteur: .vlc, hls: false, entetes: v?.entetes ?? [:], version: v)]
+            return modele.prefs.hls.ranger([Essai(adresse: a, moteur: .apple, hls: true, entetes: v?.entetes ?? [:], version: v), Essai(adresse: String(a.dropLast(4)) + "ts", moteur: .vlc, hls: false, entetes: v?.entetes ?? [:], version: v)])
         }
-        return VelvoCoeur.essais(m.genre, m.versions, modele.sources, choisie: m.choisie)
+        let l = VelvoCoeur.essais(m.genre, m.versions, modele.sources, choisie: m.choisie)
+        return m.genre == .direct ? modele.prefs.hls.ranger(l) : l
     }
 
     /// Gardé sur l’iPhone : ni réseau, ni abonnement.

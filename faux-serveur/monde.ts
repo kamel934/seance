@@ -79,6 +79,8 @@ export function creerMonde(volume: number): Fournisseur {
         const sansGuide = i % 6 === 5;
         f.direct.push({ id: ++n, nom: `${sigle}: ${chaine.nom.toUpperCase()} ${definition}`, logo: i % 10 === 9 ? '' : chaine.logo, epg: sansGuide ? null : `${chaine.id}.tv`, categorie: id, rejeu: i % 4 === 0 ? 7 : 0, ...(sansGuide ? {} : { chaine }) });
       }
+      // Une chaîne en H.265 : son HLS ne donne que le son sur un iPhone.
+      if (pays === 'FRANCE' && theme === 'DECOUVERTE') f.direct.push({ id: ++n, nom: 'FR: VERTIGE HEVC', logo: 'm-azimut', epg: null, categorie: id, rejeu: 0 });
       tour++;
     }
   }

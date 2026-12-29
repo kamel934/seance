@@ -60,6 +60,8 @@ public enum Signal: Sendable {
     case pistes(audio: [Piste], sousTitres: [Piste])
     case images([CGSize], actuelle: CGSize?)
     case tele(Bool)
+    /// Le son passe, mais ce lecteur ne sait pas montrer l’image.
+    case sansImage
 }
 
 public enum Phase: Sendable { case repos, chargement, lecture, fin, panne }
@@ -81,13 +83,15 @@ public struct Langues: Codable, Sendable, Equatable {
         /// Ce que le serveur répond pour cette adresse ; 0 s’il se tait.
         public var sonder: @MainActor (Essai) async -> Int
         public var noter: (Media, Double, Double) -> Void
+        /// L’image tient depuis quelques secondes avec cet essai ; les autres, avant lui, n’avaient rien donné.
+        public var montrer: (Media, Essai, [Echec]) -> Void
         public var langues: () -> Langues
         public var retenir: (Langues) -> Void
         public var maintenant: () -> Date
         public var dormir: (Double) async throws -> Void
 
-        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping @MainActor (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
-            (self.pilote, self.essais, self.sonder, self.noter) = (pilote, essais, sonder, noter)
+        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping @MainActor (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, montrer: @escaping (Media, Essai, [Echec]) -> Void = { _, _, _ in }, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+            (self.pilote, self.essais, self.sonder, self.noter, self.montrer) = (pilote, essais, sonder, noter, montrer)
             (self.langues, self.retenir, self.maintenant, self.dormir) = (langues, retenir, maintenant, dormir)
         }
     }
@@ -117,8 +121,14 @@ public struct Langues: Codable, Sendable, Equatable {
     @ObservationIgnored private var liste: [Essai] = []
     @ObservationIgnored private var rang = 0
     @ObservationIgnored private var reprises = 0
+    /// Les essais déjà passés, qui n’ont rien donné.
+    @ObservationIgnored private var echecs: [Echec] = []
     /// Cet essai a déjà montré de l’image.
     @ObservationIgnored private var aLu = false
+    /// Et elle tient : ce n’était pas un faux départ.
+    @ObservationIgnored private var tient = false
+    /// Où cet essai a commencé.
+    @ObservationIgnored private var debut = 0.0
     /// Une panne est en cours de traitement : les signaux ne comptent plus.
     @ObservationIgnored private var sourd = true
     @ObservationIgnored private var ouverture = 0
@@ -144,7 +154,7 @@ public struct Langues: Codable, Sendable, Equatable {
         // La vitesse choisie vaut pour toute la série, pas pour le film d’après.
         if !m.memeOeuvre(media) { vitesse = 1 }
         liste = dehors.essais(m)
-        (rang, reprises, aLu) = (0, 0, false)
+        (rang, reprises, aLu, echecs) = (0, 0, false, [])
         note = dehors.maintenant()
         (media, self.muet, joue, position, duree, charge, imageMax) = (m, muet, true, m.depart, 0, 0, nil)
         lancer()
@@ -176,7 +186,7 @@ public struct Langues: Codable, Sendable, Equatable {
 
     public func reessayer() {
         guard media != nil else { return }
-        (rang, reprises, aLu, joue) = (0, 0, false, true)
+        (rang, reprises, aLu, joue, echecs) = (0, 0, false, true, [])
         lancer()
     }
 
@@ -274,6 +284,7 @@ public struct Langues: Codable, Sendable, Equatable {
             arreter()
             (phase, joue) = (.fin, false)
         case .erreur: echouer()
+        case .sansImage: laisserLaPlace()
         case .tele: break
         }
     }
@@ -308,7 +319,7 @@ public struct Langues: Codable, Sendable, Equatable {
         let e = liste[rang]
         if let ancien = essai, ancien.moteur != e.moteur { dehors.pilote(ancien.moteur).vider() }
         relance?.cancel()
-        (depuis, cible, langueMise, sourd) = (nil, nil, (false, false), false)
+        (depuis, cible, langueMise, sourd, tient, debut) = (nil, nil, (false, false), false, false, position)
         (essai, phase, panne, audio, sousTitres, images, image) = (e, .chargement, nil, [], [], [], nil)
         let p = dehors.pilote(e.moteur)
         p.muet(muet)
@@ -326,6 +337,7 @@ public struct Langues: Codable, Sendable, Equatable {
             attente = 0.5 * pow(2, Double(reprises))
             reprises += 1
         } else {
+            if let essai { echecs.append(Echec(essai)) }
             (rang, reprises, aLu) = (rang + 1, 0, false)
             if rang >= liste.count { return renoncer() }
         }
@@ -334,6 +346,15 @@ public struct Langues: Codable, Sendable, Equatable {
             if attente > 0, (try? await dehors.dormir(attente)) == nil { return }
             if !Task.isCancelled { self?.lancer() }
         }
+    }
+
+    /// Le son passe sans l’image : le lecteur suivant saura peut-être la montrer. S’il n’y en a pas, c’est sans doute une radio, et on l’écoute.
+    private func laisserLaPlace() {
+        guard let essai, liste.indices.contains(rang + 1), liste[rang + 1].version == essai.version else { return }
+        arreter()
+        echecs.append(Echec(essai, sansImage: true))
+        (rang, reprises, aLu, position) = (rang + 1, 0, false, debut)
+        lancer()
     }
 
     private func renoncer() {
@@ -374,8 +395,13 @@ public struct Langues: Codable, Sendable, Equatable {
         if abs(p - position) > 0.05 {
             mouvement = t
             aLu = true
-            depuis = depuis ?? t
-            if let depuis, t.timeIntervalSince(depuis) > 10 { reprises = 0 }
+            let premiere = depuis ?? t
+            depuis = premiere
+            if t.timeIntervalSince(premiere) > 10 { reprises = 0 }
+            if !tient, t.timeIntervalSince(premiere) > 5, let media, let essai {
+                tient = true
+                dehors.montrer(media, essai, echecs)
+            }
             if joue, phase == .chargement { phase = .lecture }
         }
         (position, charge) = (p, c)

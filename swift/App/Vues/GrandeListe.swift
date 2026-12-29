@@ -18,6 +18,11 @@ struct Tranche<L: Identifiable & Equatable>: Identifiable, Equatable where L.ID 
     func enHaut() { sauter?(nil, nil, true) }
 }
 
+extension EnvironmentValues {
+    /// Le lecteur recouvre cette page.
+    @Entry var recouvert = false
+}
+
 /// Une longue liste aux hauteurs connues d’avance : elle saute n’importe où d’un coup, sans calculer ce qu’elle ne montre pas.
 struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIViewRepresentable where L.ID == String {
     let tranches: [Tranche<L>]
@@ -47,7 +52,11 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
         return t
     }
 
-    func updateUIView(_ t: UITableView, context: Context) { context.coordinator.mettre(self, t, anime: context.transaction.animation != nil) }
+    func updateUIView(_ t: UITableView, context: Context) {
+        // Derrière le lecteur, ses milliers de lignes n’ont rien à dire à VoiceOver.
+        t.accessibilityElementsHidden = context.environment.recouvert
+        context.coordinator.mettre(self, t, anime: context.transaction.animation != nil)
+    }
 
     /// Une table qui prévient quand elle a trouvé sa taille.
     final class Table: UITableView {

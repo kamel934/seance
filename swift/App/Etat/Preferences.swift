@@ -22,6 +22,8 @@ import VelvoCoeur
     var tri = Tri.ajout { didSet { garder() } }
     var groupe: Groupe? { didSet { garder() } }
     var languesLecture = Langues() { didSet { garder() } }
+    /// Ce que l’on a appris des fournisseurs.
+    var hls = HabitudesHls() { didSet { if hls != oldValue { garder() } } }
     /// Source affichée ; `nil` : toutes.
     var source: String? { didSet { garder() } }
     /// Rappels programmés.
@@ -32,7 +34,7 @@ import VelvoCoeur
     private struct Copie: Codable {
         var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, maisons: [Genre: String]?, adultes: Bool?
         var avancements: Avancements?, versions: [String: String]?, recherches: [String]?, derniereChaine: String?, tri: Tri?, groupe: Groupe?
-        var languesLecture: Langues?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
+        var languesLecture: Langues?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
     }
     @ObservationIgnored private var attente: Task<Void, Never>?
     @ObservationIgnored private var pret = false
@@ -44,7 +46,7 @@ import VelvoCoeur
             (maListe, chainesFavorites, epinglees, masquees) = (c.maListe ?? [], c.chainesFavorites ?? [], c.epinglees ?? [], c.masquees ?? [])
             (maisons, adultes, avancements, versions) = (c.maisons ?? [:], c.adultes ?? false, c.avancements ?? [:], c.versions ?? [:])
             (recherches, derniereChaine, tri, groupe) = (c.recherches ?? [], c.derniereChaine, c.tri ?? .ajout, c.groupe)
-            (languesLecture, source, rappels, suivis) = (c.languesLecture ?? Langues(), c.source, c.rappels ?? [], c.suivis ?? [:])
+            (languesLecture, hls, source, rappels, suivis) = (c.languesLecture ?? Langues(), c.hls ?? HabitudesHls(), c.source, c.rappels ?? [], c.suivis ?? [:])
         }
         pret = true
     }
@@ -60,7 +62,7 @@ import VelvoCoeur
 
     /// Tout de suite : l’appli part en arrière-plan.
     func ecrire() {
-        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, maisons: maisons, adultes: adultes, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, languesLecture: languesLecture, source: source, rappels: rappels, suivis: suivis)
+        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, maisons: maisons, adultes: adultes, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, languesLecture: languesLecture, hls: hls, source: source, rappels: rappels, suivis: suivis)
         try? JSONEncoder().encode(c).write(to: Self.fichier, options: .atomic)
     }
 
@@ -89,7 +91,7 @@ import VelvoCoeur
     func oublierTout() {
         (maListe, chainesFavorites, epinglees, masquees, maisons, adultes) = ([], [], [], [], [:], false)
         (avancements, versions, recherches, derniereChaine, tri, groupe) = ([:], [:], [], nil, .ajout, nil)
-        (languesLecture, source, rappels, suivis) = (Langues(), nil, [], [:])
+        (languesLecture, hls, source, rappels, suivis) = (Langues(), HabitudesHls(), nil, [], [:])
     }
     func oublierReprise(_ r: Repere) { avancements = avancements.filter { $0.value.repere.genre != r.genre || $0.value.repere.id != r.id } }
 }

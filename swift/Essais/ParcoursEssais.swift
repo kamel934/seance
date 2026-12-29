@@ -14,6 +14,8 @@ import XCTest
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
         a.launchEnvironment["VELVO_PATIENCE"] = "600"
+        // Il écrit sinon plusieurs lignes de journal pour chaque élément qu’il regarde : trente secondes par question sur une longue liste.
+        a.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
         a.launch()
     }
@@ -33,7 +35,7 @@ import XCTest
         return true
     }
     /// Attend un élément ; s’il n’arrive pas, garde l’écran et tout ce qu’il contient.
-    private func present(_ e: XCUIElement, _ quoi: String, _ delai: Double = 8, ligne: UInt = #line) -> Bool {
+    @discardableResult private func present(_ e: XCUIElement, _ quoi: String, _ delai: Double = 8, ligne: UInt = #line) -> Bool {
         if e.waitForExistence(timeout: delai) { return true }
         XCTFail("introuvable : \(quoi)", line: ligne)
         Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "echec-\(ligne)")
@@ -64,6 +66,21 @@ import XCTest
         attendre(2.5)
         XCTAssertFalse(video.exists, "le lecteur reste ouvert", line: ligne)
     }
+    /// Après un saut, la frise avance avec le film.
+    private func suivi(ligne: UInt = #line) {
+        let avant = minutage()
+        attendre(3)
+        XCTAssertGreaterThan(minutage(), avant, "la frise ne suit plus l’image", line: ligne)
+    }
+    /// La feuille « Sur la télé » dit quand c’est VLC qui lit.
+    private func parVlc(_ delai: Double = 1.5, ligne: UInt = #line) -> Bool {
+        commandes(ligne: ligne)
+        guard toucher(a.buttons["Sur la télé"].firstMatch, "sur la télé", ligne: ligne) else { return false }
+        let oui = a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "AirPlay ne sait pas")).firstMatch.waitForExistence(timeout: delai)
+        toucher(a.navigationBars.buttons["Fermer"].firstMatch, "fermer la feuille", ligne: ligne)
+        attendre(0.8)
+        return oui
+    }
     /// Fait défiler sans élan jusqu’à ce que l’élément soit bien en vue, loin de la barre du bas.
     private func descendre(vers e: XCUIElement) {
         for _ in 0..<7 {
@@ -72,7 +89,15 @@ import XCTest
             attendre(0.6)
         }
     }
-    private func accueilPret(ligne: UInt = #line) { XCTAssertTrue(a.tabBars.buttons["Direct"].firstMatch.waitForExistence(timeout: 60), "l’accueil n’arrive pas", line: ligne) }
+    /// L’accueil se prépare derrière le rideau : on attend que celui-ci soit parti, avec son panneau.
+    private func accueilPret(ligne: UInt = #line) {
+        let panneau = a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Catalogue")).firstMatch
+        let d = a.tabBars.buttons["Direct"].firstMatch, limite = Date().addingTimeInterval(120)
+        while panneau.exists || !(d.exists && d.isHittable) {
+            if Date() > limite { return XCTFail("l’accueil n’arrive pas", line: ligne) }
+            attendre(0.5)
+        }
+    }
 
     // MARK: Connexion
 
@@ -125,6 +150,8 @@ import XCTest
         onglet("Direct")
         photo("61-m3u-direct", apres: 2.5)
         toucher(bouton("Generales"), "catégorie")
+        // Le guide d’une liste M3U arrive d’un bloc, après les chaînes.
+        present(a.buttons.matching(NSPredicate(format: "label MATCHES %@", "1, U.*4K, .+")).firstMatch, "programme de la première chaîne", 60)
         photo("62-m3u-chaines", apres: 2.5)
         onglet("Films")
         photo("63-m3u-films", apres: 2.5)
@@ -146,6 +173,7 @@ import XCTest
         photo("70-vlc-direct", apres: 9)
         commandes()
         photo("71-vlc-direct-commandes", apres: 0.8)
+        XCTAssertTrue(parVlc(5), "la chaîne n’est pas lue par VLC")
         // Au-delà de la première boucle d’images.
         photo("72-vlc-direct-plus-tard", apres: 25)
         // D’une chaîne à l’autre, puis dehors : VLC s’arrête deux fois, et l’appli répond toujours.
@@ -153,6 +181,28 @@ import XCTest
         photo("79-vlc-chaine-suivante", apres: 9)
         fermerLecteur()
         XCTAssertTrue(a.navigationBars.buttons["BackButton"].firstMatch.waitForExistence(timeout: 5), "la liste des chaînes ne revient pas")
+    }
+
+    /// Une chaîne en H.265 : l’iPhone n’en joue que le son. VLC prend le relais, et la fois d’après il passe le premier.
+    func testVlcSecours() {
+        ouvrir(remise: true)
+        UIPasteboard.general.string = "Serveur : \(serveur)\nIdentifiant : demo\nMot de passe : secret"
+        toucher(a.descendants(matching: .any)["coller"].firstMatch, "coller", 12)
+        accueilPret()
+        onglet("Recherche")
+        let champ = a.searchFields.firstMatch
+        guard toucher(champ, "champ de recherche", 20) else { return }
+        champ.typeText("vertige\n")
+        guard toucher(bouton("Vertige"), "la chaîne Vertige") else { return }
+        photo("80-h265-relais", apres: 12)
+        XCTAssertTrue(parVlc(20), "VLC n’a pas pris le relais")
+        photo("81-h265-vlc", apres: 8)
+        fermerLecteur()
+        guard toucher(bouton("Vertige"), "la chaîne Vertige, de nouveau") else { return }
+        attendre(1)
+        XCTAssertTrue(parVlc(), "la seconde fois, VLC aurait dû passer le premier")
+        photo("82-h265-seconde-fois", apres: 4)
+        fermerLecteur()
     }
 
     /// Un vrai MKV, avec deux langues et deux sous-titres.
@@ -186,8 +236,11 @@ import XCTest
         XCTAssertGreaterThan(minutage(), avant, "le film n’avance pas")
         toucher(a.buttons["Avancer de 10 secondes"].firstMatch, "avancer")
         toucher(a.buttons["Avancer de 10 secondes"].firstMatch, "avancer")
-        photo("77-vlc-saut", apres: 3)
+        // Les commandes sont là : les sous-titres passent au-dessus de la frise.
+        photo("77-vlc-saut-1", apres: 3)
+        photo("77-vlc-saut-2", apres: 1)
         XCTAssertGreaterThan(minutage(), avant + 18, "le saut n’a rien fait")
+        suivi()
         toucher(a.buttons["Pause"].firstMatch, "pause")
         attendre(1)
         let fige = minutage()
@@ -198,6 +251,7 @@ import XCTest
         a.descendants(matching: .any)["frise"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         attendre(3)
         XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
+        suivi()
         fermerLecteur()
         photo("78-vlc-reprendre", apres: 1)
     }
@@ -250,11 +304,12 @@ import XCTest
         }
         toucher(bouton("Generales"), "catégorie")
         photo("15-chaines", apres: 3)
-        // Le pouce sur le bord : le geste occupe le robot, des photos se prennent donc tout du long.
+        // Le pouce sur le bord.
         let regle = a.descendants(matching: .any)["regle"].firstMatch
         if regle.waitForExistence(timeout: 5) {
-            for i in 10...24 { DispatchQueue.global().asyncAfter(deadline: .now() + 0.7 * Double(i - 9)) { Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "16-chaines-pouce-\(i)") } }
+            let rafale = Rafale()
             regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.3, thenDragTo: regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: 160, thenHoldForDuration: 4)
+            for (i, p) in rafale.finir().enumerated() { Self.ranger(p, "16-chaines-pouce-\(i + 1)") }
         } else { XCTFail("règle introuvable") }
         photo("17-chaines-apres-saut", apres: 2)
     }
@@ -285,10 +340,10 @@ import XCTest
         commandes()
         if toucher(a.buttons["Sur la télé"].firstMatch, "sur la télé") {
             photo("25-sur-la-tele", apres: 1.5)
-            XCTAssertFalse(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "AirPlay ne sait pas")).firstMatch.exists, "la chaîne n’est plus lue par le lecteur d’Apple")
             toucher(a.navigationBars.buttons["Fermer"].firstMatch, "fermer la feuille")
             attendre(0.8)
         }
+        XCTAssertFalse(parVlc(), "la chaîne n’est plus lue par le lecteur d’Apple")
         point(0.5, 0.7).press(forDuration: 0.05, thenDragTo: point(0.5, 0.2))
         photo("26-lecteur-chaine-suivante", apres: 4)
         fermerLecteur()
@@ -363,10 +418,12 @@ import XCTest
         attendre(2)
         commandes()
         photo("45-film-commandes", apres: 0.8)
+        suivi()
         // Au milieu : de quoi le retrouver dans « Reprendre ».
         a.descendants(matching: .any)["frise"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         attendre(2.5)
         XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
+        suivi()
         fermerLecteur()
         photo("46-film-reprendre", apres: 1)
         onglet("Accueil")
@@ -443,5 +500,27 @@ import XCTest
         attendre(1.4)
         doux(0.75, 0.35)
         moment("fin")
+    }
+}
+
+/// Des photos prises tout au long d’un geste, qui occupe le robot : on garde les dernières.
+private final class Rafale: @unchecked Sendable {
+    private let file = DispatchQueue(label: "rafale")
+    private var photos: [Data] = []
+    private var finie = false
+
+    init() { prendre() }
+    private func prendre() {
+        file.asyncAfter(deadline: .now() + 0.5) { [self] in
+            if finie { return }
+            photos = photos.suffix(8) + [XCUIScreen.main.screenshot().pngRepresentation]
+            prendre()
+        }
+    }
+    func finir() -> [Data] {
+        file.sync {
+            finie = true
+            return photos
+        }
     }
 }
