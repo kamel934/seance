@@ -2,7 +2,7 @@ import Foundation
 
 /// Une panne que l’on peut expliquer à l’écran.
 public enum ErreurSource: String, Error, LocalizedError, Sendable {
-    case identifiants, expire, refuse, injoignable, illisible, vide
+    case identifiants, expire, refuse, injoignable, illisible, fichier, vide
 
     public var errorDescription: String? {
         switch self {
@@ -11,6 +11,7 @@ public enum ErreurSource: String, Error, LocalizedError, Sendable {
         case .refuse: "Le serveur refuse l’accès. Il bloque peut-être ta connexion : essaie en 5G ou sans VPN."
         case .injoignable: "Le serveur ne répond pas. Vérifie l’adresse et ta connexion."
         case .illisible: "Cette adresse répond, mais pas comme un serveur IPTV. Vérifie-la, port compris."
+        case .fichier: "Velvo n’arrive pas à lire cette liste. Importe-la de nouveau, au format M3U."
         case .vide: "Aucune chaîne, aucun film ni aucune série dans cette source."
         }
     }

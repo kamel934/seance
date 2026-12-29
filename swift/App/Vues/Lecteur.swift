@@ -24,10 +24,11 @@ struct Lecteur: View {
             if s.surTele { surAirPlay }
             gestes
             if let saut { voileSaut(saut) }
-            if s.phase == .chargement, glisse == nil { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
+            if s.phase == .chargement, glisse == nil, !visibles || panneau != nil { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
             if s.phase == .panne, let p = s.panne { PanneLecture(p: p) } else if s.phase == .fin, let r = s.media?.suivant, !sansSuite { Suivant(r: r) { l.passerAuSuivant() } arreter: { withAnimation { sansSuite = true } } }
             if panneau == nil, visibles || s.phase == .panne { Commandes(panneau: $panneau, televiseurs: $televiseurs, glisse: $glisse, remplir: $remplir, toucher: retarder).transition(.opacity) }
             if let panneau { volet(panneau) }
+            if l.sEnVa { Color.black.ignoresSafeArea() }
         }
         .statusBarHidden().persistentSystemOverlays(visibles ? .automatic : .hidden)
         .onAppear {
@@ -209,9 +210,12 @@ private struct Commandes: View {
         return HStack(spacing: 54) {
             if s.enDirect { cote("backward.end.fill", "Chaîne précédente") { l.zapper(-1) } } else { cote("gobackward.10", "Reculer de 10 secondes") { s.sauter(-10) } }
             Button { s.basculer(); toucher() } label: {
-                Image(systemName: s.phase == .fin ? "arrow.counterclockwise" : s.joue ? "pause.fill" : "play.fill").font(.system(size: 38, weight: .medium)).contentTransition(.symbolEffect(.replace)).frame(width: 88, height: 88).contentShape(.circle)
+                Group {
+                    if s.phase == .chargement, s.joue { ProgressView().controlSize(.large).tint(.white) } else { Image(systemName: s.phase == .fin ? "arrow.counterclockwise" : s.joue ? "pause.fill" : "play.fill").font(.system(size: 38, weight: .medium)).contentTransition(.symbolEffect(.replace)) }
+                }
+                .frame(width: 88, height: 88).contentShape(.circle)
             }
-            .buttonStyle(.plain).glassEffect(.surImage, in: .circle).accessibilityLabel(s.joue ? "Pause" : "Lecture").opacity(s.phase == .chargement ? 0 : 1)
+            .buttonStyle(.plain).glassEffect(.surImage, in: .circle).accessibilityLabel(s.joue ? "Pause" : "Lecture")
             if s.enDirect { cote("forward.end.fill", "Chaîne suivante") { l.zapper(1) } } else { cote("goforward.10", "Avancer de 10 secondes") { s.sauter(10) } }
         }
     }

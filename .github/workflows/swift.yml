@@ -126,12 +126,21 @@ jobs:
           sleep 12
           xcrun simctl terminate "$UDID" app.velvo.tv || true
           essayer() {
-            xcodebuild test-without-building -xctestrun produits/*.xctestrun -destination "id=$UDID" -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
+            xcodebuild test-without-building -xctestrun produits/*.xctestrun -destination "id=$UDID" -parallel-testing-enabled NO \
               $(for e in "$@"; do echo "-only-testing:VelvoEssais/ParcoursEssais/$e"; done) >> essais.log 2>&1
           }
+          # Si l’appli ne répond plus, on garde ce que fait chacun de ses fils.
+          ( until grep -q '(retry 1)' essais.log 2> /dev/null; do sleep 1; done; sample "$(pgrep -nx Velvo)" 2 -file "$RUNNER_TEMP/photos/pile.txt" ) > /dev/null 2>&1 &
           set +e
           essayer $ESSAIS
           code=$?
+          # Une machine débordée fait parfois échouer un essai : il a droit à une seconde chance, et le premier échec reste écrit.
+          RATES=$(sed -nE "s/^Test Case '-\[VelvoEssais\.ParcoursEssais (test[A-Za-z0-9]+)\]' failed.*/\1/p" essais.log | sort -u)
+          if [ $code -ne 0 ] && [ -n "$RATES" ]; then
+            echo "second essai :" $RATES
+            essayer $RATES
+            code=$?
+          fi
           if [ -n "$FILM" ]; then
             # La visite filmée : on ne garde que ce qui se passe entre ses deux repères.
             xcrun simctl io "$UDID" recordVideo --codec h264 --force brut.mp4 > film.log 2>&1 &

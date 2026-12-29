@@ -120,7 +120,7 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
 
         private func poserTete(_ t: UITableView) {
             guard let tete = vue.tete else { return t.tableHeaderView = nil }
-            let c = UIHostingConfiguration { tete.vue }.margins(.all, 0).minSize(width: 0, height: 0)
+            let c = UIHostingConfiguration { tete.vue.ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
             if let enTete { enTete.configuration = c } else { enTete = c.makeContentView() }
             guard let enTete, t.tableHeaderView !== enTete || enTete.frame.height != tete.hauteur else { return }
             enTete.frame = CGRect(x: 0, y: 0, width: t.bounds.width, height: tete.hauteur)
@@ -197,7 +197,8 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
         }
         private func habiller(_ h: UITableViewHeaderFooterView, _ s: Int) {
             let t = vue.tranches[s]
-            h.contentConfiguration = UIHostingConfiguration { vue.titre(t) }.margins(.all, 0).minSize(width: 0, height: 0)
+            // Quand la page revient à l’écran, un titre se croit un instant sous la barre du haut et s’en écarterait, jusqu’à sortir de son propre cadre.
+            h.contentConfiguration = UIHostingConfiguration { vue.titre(t).ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
         }
     }
 }

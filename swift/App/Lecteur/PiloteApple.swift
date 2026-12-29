@@ -7,12 +7,17 @@ import VelvoCoeur
 
 /// Le son sort même quand l’iPhone est en silencieux, et continue écran éteint.
 enum SessionSon {
+    /// L’iPhone met parfois un moment à donner ou à reprendre le son : l’écran n’a pas à l’attendre.
+    private static let file = DispatchQueue(label: "app.velvo.son", qos: .userInitiated)
+
     static func ouvrir() {
-        let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
-        try? s.setActive(true)
+        file.async {
+            let s = AVAudioSession.sharedInstance()
+            try? s.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            try? s.setActive(true)
+        }
     }
-    static func fermer() { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    static func fermer() { file.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } }
 }
 
 /// Le lecteur de l’iPhone : AirPlay, image dans l’image, Dolby et HDR.

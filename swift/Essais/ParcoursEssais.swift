@@ -28,14 +28,17 @@ import XCTest
     private func attendre(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
     private func bouton(_ texte: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", texte)).firstMatch }
     @discardableResult private func toucher(_ e: XCUIElement, _ quoi: String, _ delai: Double = 8, ligne: UInt = #line) -> Bool {
-        guard e.waitForExistence(timeout: delai) else {
-            XCTFail("introuvable : \(quoi)", line: ligne)
-            Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "echec-\(ligne)")
-            Self.ranger(Data(a.debugDescription.utf8), "echec-\(ligne)-arbre")
-            return false
-        }
+        guard present(e, quoi, delai, ligne: ligne) else { return false }
         if e.isHittable { e.tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         return true
+    }
+    /// Attend un élément ; s’il n’arrive pas, garde l’écran et tout ce qu’il contient.
+    private func present(_ e: XCUIElement, _ quoi: String, _ delai: Double = 8, ligne: UInt = #line) -> Bool {
+        if e.waitForExistence(timeout: delai) { return true }
+        XCTFail("introuvable : \(quoi)", line: ligne)
+        Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "echec-\(ligne)")
+        Self.ranger(Data(a.debugDescription.utf8), "echec-\(ligne)-arbre")
+        return false
     }
     private func onglet(_ nom: String) { toucher(a.tabBars.buttons[nom].firstMatch, "onglet \(nom)", 20) }
     private func point(_ x: Double, _ y: Double) -> XCUICoordinate { a.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
@@ -58,7 +61,7 @@ import XCTest
     private func fermerLecteur(ligne: UInt = #line) {
         commandes(ligne: ligne)
         toucher(a.buttons["Fermer"].firstMatch, "fermer le lecteur", ligne: ligne)
-        attendre(1.5)
+        attendre(2.5)
         XCTAssertFalse(video.exists, "le lecteur reste ouvert", line: ligne)
     }
     /// Fait défiler sans élan jusqu’à ce que l’élément soit bien en vue, loin de la barre du bas.
@@ -145,7 +148,11 @@ import XCTest
         photo("71-vlc-direct-commandes", apres: 0.8)
         // Au-delà de la première boucle d’images.
         photo("72-vlc-direct-plus-tard", apres: 25)
+        // D’une chaîne à l’autre, puis dehors : VLC s’arrête deux fois, et l’appli répond toujours.
+        toucher(a.buttons["Chaîne suivante"].firstMatch, "chaîne suivante")
+        photo("79-vlc-chaine-suivante", apres: 9)
         fermerLecteur()
+        XCTAssertTrue(a.navigationBars.buttons["BackButton"].firstMatch.waitForExistence(timeout: 5), "la liste des chaînes ne revient pas")
     }
 
     /// Un vrai MKV, avec deux langues et deux sous-titres.
@@ -172,7 +179,9 @@ import XCTest
             attendre(0.6)
         }
         sansCommandes()
-        photo("76-vlc-sous-titres", apres: 2.5)
+        // Entre deux phrases, l’image est nue : une seule photo ne prouverait rien.
+        photo("76-vlc-sous-titres-1", apres: 2.5)
+        photo("76-vlc-sous-titres-2", apres: 1)
         commandes()
         XCTAssertGreaterThan(minutage(), avant, "le film n’avance pas")
         toucher(a.buttons["Avancer de 10 secondes"].firstMatch, "avancer")
@@ -193,8 +202,10 @@ import XCTest
         photo("78-vlc-reprendre", apres: 1)
     }
     /// La position affichée, en secondes.
-    private func minutage() -> Int {
-        let t = a.descendants(matching: .any)["frise"].firstMatch.value as? String ?? ""
+    private func minutage(ligne: UInt = #line) -> Int {
+        let f = a.descendants(matching: .any)["frise"].firstMatch
+        guard present(f, "la frise", ligne: ligne) else { return 0 }
+        let t = f.value as? String ?? ""
         return t.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
     }
 
@@ -253,6 +264,7 @@ import XCTest
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
+        let revenir = a.navigationBars.buttons["BackButton"].firstMatch, place = revenir.frame
         toucher(bouton("Une"), "chaîne")
         photo("20-lecteur", apres: 5)
         sansCommandes()
@@ -273,6 +285,7 @@ import XCTest
         commandes()
         if toucher(a.buttons["Sur la télé"].firstMatch, "sur la télé") {
             photo("25-sur-la-tele", apres: 1.5)
+            XCTAssertFalse(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "AirPlay ne sait pas")).firstMatch.exists, "la chaîne n’est plus lue par le lecteur d’Apple")
             toucher(a.navigationBars.buttons["Fermer"].firstMatch, "fermer la feuille")
             attendre(0.8)
         }
@@ -281,6 +294,17 @@ import XCTest
         fermerLecteur()
         photo("27-retour-debout", apres: 1)
         XCTAssertLessThan(a.frame.width, a.frame.height, "l’appli reste couchée après le lecteur")
+        XCTAssertEqual(revenir.frame.minX, place.minX, accuracy: 1, "la barre du haut a changé de place")
+        XCTAssertEqual(revenir.frame.minY, place.minY, accuracy: 1, "la barre du haut a changé de hauteur")
+        // Le titre de la catégorie, entre la barre et la première chaîne.
+        let titre = a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Generales, 48")).firstMatch, premiere = bouton("1, Une")
+        if present(titre, "titre de la catégorie", 3), present(premiere, "première chaîne", 3) {
+            XCTAssertLessThan(titre.frame.midY, premiere.frame.minY, "le titre de la catégorie est sorti de sa place")
+            XCTAssertGreaterThan(titre.frame.midY, revenir.frame.maxY, "le titre de la catégorie est sous la barre")
+        }
+        retour()
+        photo("28-annuaire-au-retour", apres: 1)
+        XCTAssertTrue(a.buttons["EU"].firstMatch.isHittable, "les pays ne sont plus là au retour")
     }
 
     // MARK: Films et séries
@@ -307,7 +331,8 @@ import XCTest
             photo("34-recherche", apres: 2.5)
             champ.typeText("\n")
             attendre(1)
-            if toucher(bouton("Les Marées"), "Les Marées") {
+            // La série, pas le programme du même nom.
+            if toucher(bouton("Les Marées, 20"), "Les Marées") {
                 photo("35-serie", apres: 4)
                 a.swipeUp()
                 photo("36-serie-episodes", apres: 2)

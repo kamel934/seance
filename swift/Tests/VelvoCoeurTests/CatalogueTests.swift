@@ -45,6 +45,19 @@ private func verifier(_ c: Catalogue, _ nom: String) throws {
     try verifier(try await chargerSource(Source(id: "maison", nom: "Maison", acces: .m3u(lien: "\(serveur)/liste.m3u", guide: nil))), "m3u")
 }
 
+@Test func uneListeImporteeSeRetrouveParSonNom() async throws {
+    let dossier = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dossier) }
+    let (d, _) = try await URLSession.shared.data(from: try #require(URL(string: "\(serveur)/liste.m3u")))
+    try d.write(to: dossier.appending(path: "liste-1.m3u"))
+    func source(_ garde: String) -> Source { Source(id: "maison", nom: "Maison", acces: .fichier(garde: garde, nom: "Ma liste.m3u", guide: nil)) }
+    try verifier(try await chargerSource(source("liste-1.m3u"), dossier: dossier), "m3u")
+    await #expect(throws: ErreurSource.fichier) { try await chargerSource(source("perdue.m3u"), dossier: dossier) }
+    try Data("Bonjour, ceci n’est pas une liste.".utf8).write(to: dossier.appending(path: "liste-2.m3u"))
+    await #expect(throws: ErreurSource.fichier) { try await chargerSource(source("liste-2.m3u"), dossier: dossier) }
+}
+
 @Test(arguments: [("demo", "faux", ErreurSource.identifiants), ("expire", "secret", .expire), ("bloque", "secret", .refuse)])
 func uneConnexionRefuseeEstExpliquee(u: String, p: String, erreur: ErreurSource) async {
     await #expect(throws: erreur) { try await VelvoCoeur.verifier(acces(u, p)) }

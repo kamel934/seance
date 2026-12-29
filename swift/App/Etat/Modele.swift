@@ -55,6 +55,8 @@ nonisolated struct Vitrine: Sendable {
         #if DEBUG
         if ProcessInfo.processInfo.environment["VELVO_REMISE"] == "1" { remettreAZero() }
         #endif
+        // iOS n’annonce le rappel touché au lancement que si son destinataire est déjà là.
+        _ = rappels
         sources = Coffre.lire("sources").flatMap { try? JSONDecoder().decode([Source].self, from: $0) } ?? []
         Task {
             while true {
@@ -105,6 +107,7 @@ nonisolated struct Vitrine: Sendable {
     func retirer(_ id: String) {
         travaux[id]?.cancel()
         travaux[id] = nil
+        if case let .fichier(garde, _, _) = sources.first(where: { $0.id == id })?.acces { try? FileManager.default.removeItem(at: URL.documentsDirectory.appending(path: garde)) }
         sources.removeAll { $0.id == id }
         garderSources()
         (parSource[id], suivi[id]) = (nil, nil)

@@ -10,11 +10,15 @@ final class PiloteVLC: Pilote {
     let dessin = DessinVLC()
     private var lecteur: VLCMediaPlayer?
     fileprivate var oreille: Oreille?
+    /// Ceux que l’on vient de quitter, le temps qu’ils s’arrêtent.
+    private var partants = DispatchGroup()
     private var bibliotheque: VLCLibrary?
     private var depart = 0.0
     private var voulue = 1.0
     private var coupe = false
     private var plein = false
+    /// Une pause demandée avant même le départ tient toujours au moment de partir.
+    private var veut = false
     /// La vidéo a démarré : position, vitesse et son ne se règlent qu’à partir de là.
     private var lance = false
     private var duree = 0.0
@@ -47,16 +51,25 @@ final class PiloteVLC: Pilote {
         bibliotheque = b
         let l = VLCMediaPlayer(library: b), o = Oreille(self)
         (l.delegate, l.drawable, l.media, l.timeChangeUpdateInterval) = (o, dessin, m, 0.5)
-        (lecteur, oreille) = (l, o)
+        (lecteur, oreille, veut) = (l, o, true)
         remplir(plein)
-        l.play()
+        // Beaucoup d’abonnements n’ouvrent qu’une connexion à la fois : l’ancienne se ferme d’abord.
+        Task { [partants] in
+            let partis: Bool = await withCheckedContinuation { suite in DispatchQueue.global(qos: .userInitiated).async { suite.resume(returning: partants.wait(timeout: .now() + 4) == .success) } }
+            if !partis { self.partants = DispatchGroup() }
+            if o === oreille, veut { lecteur?.play() }
+        }
     }
 
     func lire() {
+        veut = true
         SessionSon.ouvrir()
         lecteur?.play()
     }
-    func pause() { lecteur?.pause() }
+    func pause() {
+        veut = false
+        lecteur?.pause()
+    }
     func aller(_ s: Double) {
         ici = s
         lecteur?.time = VLCTime(number: NSNumber(value: Int(s * 1000)))
@@ -81,11 +94,11 @@ final class PiloteVLC: Pilote {
     }
 
     private func lacher() {
-        guard let l = lecteur else { return }
-        l.delegate = nil
-        l.stop()
-        (lecteur, oreille) = (nil, nil)
-        (lance, duree, depart, ici) = (false, 0, 0, 0)
+        guard lecteur != nil else { return }
+        lecteur?.delegate = nil
+        let partant = Partant(&lecteur)
+        DispatchQueue.global(qos: .userInitiated).async(group: partants) { partant.arreter() }
+        (oreille, lance, duree, depart, ici) = (nil, false, 0, 0, 0)
     }
 
     // MARK: Ce que dit VLC
@@ -100,9 +113,9 @@ final class PiloteVLC: Pilote {
                 if depart > 0 { aller(depart) }
                 l.audio?.isMuted = coupe
                 // Le son n’existe pas encore tout à fait : on le règle une seconde fois.
-                Task {
+                Task { [weak l] in
                     try? await Task.sleep(for: .milliseconds(400))
-                    if l === lecteur { l.audio?.isMuted = coupe }
+                    if let l, l === lecteur { l.audio?.isMuted = coupe }
                 }
                 direPistes()
             }
@@ -133,7 +146,7 @@ final class PiloteVLC: Pilote {
 
     fileprivate func direPistes() {
         guard let l = lecteur else { return }
-        func decrire(_ t: [VLCMediaPlayer.Track]) -> [Piste] { t.enumerated().map { i, p in Piste(id: p.trackId, nom: nomLangue(p.language ?? "", p.trackDescription ?? p.trackName, i + 1), langue: p.language ?? "", active: p.isSelected) } }
+        func decrire(_ t: [VLCMediaPlayer.Track]) -> [Piste] { t.enumerated().map { i, p in Piste(id: p.trackId, nom: nomLangue(p.language ?? "", p.trackDescription ?? "", i + 1), langue: p.language ?? "", active: p.isSelected) } }
         signaler(.pistes(audio: decrire(l.audioTracks), sousTitres: decrire(l.textTracks)))
         if let v = l.videoTracks.first(where: \.isSelected)?.video, v.height > 0 { signaler(.images([], actuelle: CGSize(width: Double(v.width), height: Double(v.height)))) }
     }
@@ -170,6 +183,26 @@ private final class Oreille: NSObject, VLCMediaPlayerDelegate {
     nonisolated func mediaPlayerTrackAdded(_: String, with _: VLCMedia.TrackType) { dire { $0.direPistes() } }
     nonisolated func mediaPlayerTrackRemoved(_: String, with _: VLCMedia.TrackType) { dire { $0.direPistes() } }
     nonisolated func mediaPlayerTrackSelected(_: VLCMedia.TrackType, selectedId _: String, unselectedId _: String) { dire { $0.direPistes() } }
+}
+
+/// Un lecteur que l’on quitte. VLC a parfois besoin du fil principal pour finir : le libérer depuis ce fil les ferait s’attendre l’un l’autre, et l’appli se figerait.
+private nonisolated final class Partant: @unchecked Sendable {
+    private var lecteur: VLCMediaPlayer?
+
+    init(_ l: inout VLCMediaPlayer?) {
+        lecteur = l
+        l = nil
+    }
+
+    /// Rend la main une fois la vidéo arrêtée et sa connexion fermée.
+    func arreter() {
+        autoreleasepool {
+            lecteur?.stop()
+            let limite = Date().addingTimeInterval(3)
+            while let s = lecteur?.state, s != .stopped, s != .error, Date() < limite { Thread.sleep(forTimeInterval: 0.02) }
+        }
+        autoreleasepool { lecteur = nil }
+    }
 }
 
 /// La vue où VLC dessine, et sa petite fenêtre.

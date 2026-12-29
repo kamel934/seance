@@ -100,17 +100,26 @@ struct Connexion: View {
                 let s = try await modele.ajouter(a)
                 source = s
                 await modele.actualiser(s).value
+                // L’accès est bon, mais rien n’est arrivé : on le dit ici plutôt que d’ouvrir une appli vide.
+                if let e = modele.suivi[s.id]?.erreur {
+                    modele.retirer(s.id)
+                    source = nil
+                    return corriger(a, e)
+                }
                 etape = .prete
                 try? await Task.sleep(for: .seconds(0.55))
                 await attendreLAffiche()
                 withAnimation(.easeIn(duration: 0.4)) { ouvert = true }
                 try? await Task.sleep(for: .seconds(Rideau.ouverture + 0.1))
                 fini()
-            } catch {
-                etape = .accueil
-                saisie = Saisie(acces: a, erreur: error.localizedDescription)
-            }
+            } catch { corriger(a, error.localizedDescription) }
         }
+    }
+
+    /// Rouvre le formulaire avec ce qui a été saisi, et ce qui ne va pas.
+    private func corriger(_ a: Acces, _ erreur: String) {
+        etape = .accueil
+        saisie = Saisie(acces: a, erreur: erreur)
     }
 
     /// L’accueil se prépare derrière le rideau : on lui laisse le temps de poser sa grande affiche, sans l’attendre trop longtemps.
@@ -198,7 +207,8 @@ struct FormulaireSource: View {
         switch depart {
         case let .xtream(s, u, p): (_serveur, _utilisateur, _motDePasse) = (State(initialValue: s), State(initialValue: u), State(initialValue: p))
         case let .m3u(l, g): (_forme, _lien, _guide) = (State(initialValue: .m3u), State(initialValue: l), State(initialValue: g ?? ""))
-        default: break
+        case .fichier: _forme = State(initialValue: .fichier)
+        case nil: break
         }
     }
 
@@ -262,7 +272,7 @@ struct FormulaireSource: View {
         let copie = URL.documentsDirectory.appending(path: "liste-\(UUID().uuidString.prefix(8)).m3u")
         do {
             try FileManager.default.copyItem(at: u, to: copie)
-            envoyer(.fichier(chemin: copie.lastPathComponent, nom: u.lastPathComponent, guide: nil))
+            envoyer(.fichier(garde: copie.lastPathComponent, nom: u.lastPathComponent, guide: nil))
         } catch { erreur = "Ce fichier n’a pas pu être lu." }
     }
 }

@@ -5,8 +5,8 @@ public enum Acces: Codable, Equatable, Sendable {
     /// `serveur` : adresse sans barre finale, http://exemple.tv:8080
     case xtream(serveur: String, utilisateur: String, motDePasse: String)
     case m3u(lien: String, guide: String?)
-    /// `chemin` : emplacement de la copie gardée dans l’appli.
-    case fichier(chemin: String, nom: String, guide: String?)
+    /// `garde` : nom de la copie dans les documents de l’appli, dont l’emplacement change à chaque mise à jour.
+    case fichier(garde: String, nom: String, guide: String?)
 }
 
 public struct Source: Codable, Equatable, Sendable, Identifiable {

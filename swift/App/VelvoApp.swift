@@ -43,6 +43,14 @@ final class DelegueAppli: NSObject, UIApplicationDelegate {
             s.requestGeometryUpdate(.iOS(interfaceOrientations: oui ? .landscape : .portrait)) { _ in }
         }
     }
+
+    /// Remet l’écran debout, et attend la fin du mouvement.
+    static func redresser() async {
+        tourner(paysage: false)
+        func debout() -> Bool { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.allSatisfy { $0.effectiveGeometry.interfaceOrientation.isPortrait } }
+        for _ in 0..<40 where !debout() { try? await Task.sleep(for: .milliseconds(50)) }
+        try? await Task.sleep(for: .milliseconds(400))
+    }
 }
 
 /// L’appli, et le rideau devant tant qu’il n’y a aucune source.

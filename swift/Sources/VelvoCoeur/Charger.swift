@@ -40,7 +40,8 @@ private func lireListe(_ url: URL) throws -> Brut {
     return lecteur.terminer()
 }
 
-public func chargerSource(_ source: Source, reseau: Reseau = Reseau(), avancer: @escaping @Sendable (Avancee) -> Void = { _ in }) async throws -> Catalogue {
+/// `dossier` : là où sont rangées les listes importées.
+public func chargerSource(_ source: Source, reseau: Reseau = Reseau(), dossier: URL = .documentsDirectory, avancer: @escaping @Sendable (Avancee) -> Void = { _ in }) async throws -> Catalogue {
     var brut: Brut
     var guide: String?
     switch source.acces {
@@ -53,10 +54,11 @@ public func chargerSource(_ source: Source, reseau: Reseau = Reseau(), avancer: 
         defer { try? FileManager.default.removeItem(at: recu) }
         brut = try await aPart { try lireListe(recu) }
         guide = g
-    case let .fichier(chemin, _, g):
+    case let .fichier(garde, _, g):
         avancer(.liste)
-        guard FileManager.default.fileExists(atPath: chemin) else { throw ErreurSource.vide }
-        brut = try await aPart { try lireListe(URL(fileURLWithPath: chemin)) }
+        let u = dossier.appending(path: garde)
+        guard FileManager.default.fileExists(atPath: u.path(percentEncoded: false)) else { throw ErreurSource.fichier }
+        do { brut = try await aPart { try lireListe(u) } } catch ErreurSource.illisible { throw ErreurSource.fichier }
         guide = g
     }
     if let guide, !brut.guides.contains(guide) { brut.guides.insert(guide, at: 0) }

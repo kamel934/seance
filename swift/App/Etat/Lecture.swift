@@ -14,6 +14,9 @@ import VelvoCoeur
 
     /// Le lecteur couvre l’écran.
     var pleinEcran = false
+    /// Il s’en va : il n’en reste que du noir, le temps que l’écran se redresse.
+    private(set) var sEnVa = false
+    @ObservationIgnored private var fermeture: Task<Void, Never>?
     /// La télécommande de la télé est ouverte.
     var telecommande = false
     /// Les chaînes entre lesquelles on zappe.
@@ -52,7 +55,7 @@ import VelvoCoeur
         ecranVerrouille.activer()
         brancherPetite()
         if !m.memeLecture(seance.media) || seance.phase == .panne || seance.phase == .repos { seance.ouvrir(m) }
-        pleinEcran = true
+        ouvrirPleinEcran()
     }
 
     func chaine(_ c: Chaine, dans g: Groupe) {
@@ -98,15 +101,29 @@ import VelvoCoeur
         seance.fermer()
         ecranVerrouille.eteindre()
     }
-    private func quitterPleinEcran() {
-        DelegueAppli.tourner(paysage: false)
-        pleinEcran = false
+    private func ouvrirPleinEcran() {
+        fermeture?.cancel()
+        // Rappelé alors qu’il s’en allait.
+        if pleinEcran, sEnVa { DelegueAppli.tourner(paysage: true) }
+        (sEnVa, pleinEcran) = (false, true)
+    }
+    /// L’écran se redresse, puis le lecteur se referme. En même temps, iOS hésiterait entre couché et debout, et les pages du dessous garderaient des marges d’écran couché.
+    @discardableResult private func quitterPleinEcran(apres attente: Double = 0) -> Task<Void, Never>? {
+        guard pleinEcran, !sEnVa else { return fermeture }
+        sEnVa = true
+        fermeture = Task {
+            if attente > 0 { try? await Task.sleep(for: .seconds(attente)) }
+            if Task.isCancelled { return }
+            await DelegueAppli.redresser()
+            if !Task.isCancelled { pleinEcran = false }
+        }
+        return fermeture
     }
 
     /// La petite fenêtre : on y revient d’un geste, et la fermer arrête la vidéo.
     private func brancherPetite() {
-        let rouvrir = { [unowned self] in if seance.media != nil { pleinEcran = true } }
-        let ferme = { [unowned self] in if !pleinEcran { arreter() } }
+        let rouvrir = { [unowned self] in if seance.media != nil { ouvrirPleinEcran() } }
+        let ferme = { [unowned self] in if !pleinEcran || sEnVa { arreter() } }
         (apple.rouvrir, apple.ferme, vlc.rouvrir, vlc.ferme) = (rouvrir, ferme, rouvrir, ferme)
     }
     var enPetit: Bool { apple.enPetit || vlc.enPetit }
@@ -116,7 +133,10 @@ import VelvoCoeur
         Task {
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(100))
-                if enPetit { return quitterPleinEcran() }
+                if enPetit {
+                    quitterPleinEcran()
+                    return
+                }
             }
         }
     }
@@ -129,11 +149,11 @@ import VelvoCoeur
         if seance.media != nil, m?.genre != .direct { m?.depart = seance.phase == .fin ? 0 : seance.position }
         seance.fermer()
         ecranVerrouille.eteindre()
-        let couvert = pleinEcran
-        quitterPleinEcran()
+        // La feuille où l’on a choisi la télé se referme d’abord, puis le lecteur ; la télécommande s’ouvre ensuite.
+        let couvert = pleinEcran, depart = quitterPleinEcran(apres: 0.5)
         tele.connecter(a, m)
-        // La télécommande s’ouvre une fois le lecteur refermé.
         Task {
+            await depart?.value
             if couvert { try? await Task.sleep(for: .seconds(0.7)) }
             telecommande = tele.connexion != .aucune
         }
