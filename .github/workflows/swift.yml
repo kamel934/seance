@@ -164,6 +164,8 @@ jobs:
               fi
             done
           ) > /dev/null 2>&1 &
+          # Une question toutes les deux secondes au serveur, sans passer par l’appli : si elle traîne aussi, la machine est en cause.
+          (while true; do echo "$(date -u +%T) $(curl -s -o /dev/null -m 90 -w '%{time_total}' http://127.0.0.1:8123/sonde)"; sleep 2; done) > "$RUNNER_TEMP/photos/sonde.log" 2> /dev/null &
           essayer $ESSAIS
           code=$?
           # Une machine débordée fait parfois échouer un essai : il a droit à une seconde chance, et le premier échec reste écrit.
@@ -189,6 +191,7 @@ jobs:
             avconvert --source brut.mp4 --output "$RUNNER_TEMP/photos/$PARTIE.mp4" --preset "$([ "$PARTIE" = demo ] && echo Preset1920x1080 || echo Preset1280x720)" || cp brut.mp4 "$RUNNER_TEMP/photos/$PARTIE.mp4"
           fi
           grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" "$J" | sort -u | head -80
+          awk '$2 > p { p = $2; h = $1 } END { printf "SONDE : %d questions, la plus lente a attendu %.1f s, à %s UTC\n", NR, p, h }' "$RUNNER_TEMP/photos/sonde.log"
           find ~/Library/Logs/DiagnosticReports -name 'Velvo*' -exec cp {} "$RUNNER_TEMP/photos/" \;
           # Un plantage de l’appli compte toujours, même quand le second essai passe.
           if ls "$RUNNER_TEMP"/photos/Velvo-*.ips > /dev/null 2>&1; then echo "error: l’appli a planté"; code=1; fi

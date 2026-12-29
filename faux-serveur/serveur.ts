@@ -4,9 +4,8 @@
  * « monde » donne le catalogue d’un grand fournisseur, avec tous les pays.
  * Compte : utilisateur « demo », mot de passe « secret ».
  */
-import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { FILMS, SERIES } from './donnees.ts';
@@ -53,9 +52,19 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     res.end(corps);
   }
 
-  function fichier(req: IncomingMessage, res: ServerResponse, chemin: string, type: string) {
-    if (!existsSync(chemin)) return repondre(res, 404, 'introuvable', 'text/plain');
-    const taille = statSync(chemin).size;
+  /** Tout ce que l’on sert reste en mémoire : sur une machine d’essai débordée, attendre le disque figeait le serveur plus de vingt secondes. */
+  const gardes = new Map<string, Buffer | undefined>();
+  function lire(chemin: string): Buffer | undefined {
+    if (!gardes.has(chemin)) gardes.set(chemin, existsSync(chemin) ? readFileSync(chemin) : undefined);
+    return gardes.get(chemin);
+  }
+  /** Pour la même raison, le journal s’écrit sans que personne l’attende. */
+  const sortie = bavard ? createWriteStream('', { fd: 1, autoClose: false }) : undefined;
+  const noter = (...x: (string | undefined)[]) => void sortie?.write(`${x.join(' ')}\n`);
+
+  function fichier(req: IncomingMessage, res: ServerResponse, corps: Buffer | undefined, type: string) {
+    if (!corps) return repondre(res, 404, 'introuvable', 'text/plain');
+    const taille = corps.length;
     const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '');
     const debut = m?.[1] ? Number(m[1]) : m?.[2] ? taille - Number(m[2]) : 0;
     const fin = m?.[1] && m[2] ? Math.min(Number(m[2]), taille - 1) : taille - 1;
@@ -64,18 +73,14 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
       return res.end();
     }
     res.writeHead(m ? 206 : 200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': fin - debut + 1, ...(m ? { 'content-range': `bytes ${debut}-${fin}/${taille}` } : {}) });
-    if (req.method === 'HEAD') return res.end();
-    createReadStream(chemin, { start: debut, end: fin }).pipe(res);
+    res.end(req.method === 'HEAD' ? undefined : corps.subarray(debut, fin + 1));
   }
 
   /** Le film de démonstration en MKV, fabriqué une seule fois. */
-  let mkv = '';
-  function filmMkv(): string {
-    if (!mkv && existsSync(join(VIDEO, 'film.mp4'))) {
-      mkv = join(mkdtempSync(join(tmpdir(), 'faux-serveur-')), 'film.mkv');
-      writeFileSync(mkv, fabriquerMkv(readFileSync(join(VIDEO, 'film.mp4'))));
-    }
-    return mkv;
+  let mkv: Buffer | undefined;
+  function filmMkv(): Buffer | undefined {
+    const film = lire(join(VIDEO, 'film.mp4'));
+    return (mkv ??= film && fabriquerMkv(film));
   }
 
   /** Direct d’un seul tenant, comme chez les fournisseurs sans HLS : quelques secondes d’avance, puis au rythme de la vidéo. */
@@ -87,7 +92,7 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     const envoyer = () => {
       const s = segments[n++ % segments.length];
       if (!s || res.destroyed) return;
-      res.write(readFileSync(join(VIDEO, s.fichier)));
+      res.write(lire(join(VIDEO, s.fichier)) ?? '');
       suite = setTimeout(envoyer, n < 3 ? 0 : s.duree * 1000);
     };
     res.on('close', () => clearTimeout(suite));
@@ -151,17 +156,20 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     const image = (nom: string) => (nom ? `${base}/images/${nom}.webp` : '');
     const chemin = decodeURIComponent(u.pathname);
     if (!chemin.startsWith('/images/')) journal.push(chemin + u.search);
-    if (bavard && /^\/(hls|h265)\/|\/secret\/\d+/.test(chemin)) console.log(new Date().toISOString().slice(11, 23), req.method, chemin, req.headers.range ?? '');
+    if (bavard && /^\/(hls|h265)\/|\/secret\/\d+/.test(chemin)) noter(new Date().toISOString().slice(11, 23), req.method, chemin, req.headers.range);
     if (bavard && chemin === '/player_api.php') {
       const [recu, quoi] = [Date.now(), ['action', 'vod_id', 'series_id', 'stream_id'].map((c) => u.searchParams.get(c)).filter(Boolean).join(' ')];
-      res.on('close', () => console.log(new Date(recu).toISOString().slice(11, 23), quoi || 'compte', `${Date.now() - recu} ms`));
+      res.on('close', () => noter(new Date(recu).toISOString().slice(11, 23), quoi || 'compte', `${Date.now() - recu} ms`));
     }
     if ([...pannes].some((p) => chemin.includes(p) || u.search.includes(p))) return repondre(res, 500, 'panne', 'text/plain');
 
-    if (chemin.startsWith('/images/')) return fichier(req, res, join(IMAGES, chemin.slice(8).replace(/[^\w.-]/g, '')), 'image/webp');
-    if (chemin.startsWith('/hls/')) return fichier(req, res, join(VIDEO, chemin.slice(5).replace(/[^\w.-]/g, '')), chemin.endsWith('.ts') ? 'video/mp2t' : 'video/mp4');
+    if (chemin.startsWith('/images/')) return fichier(req, res, lire(join(IMAGES, chemin.slice(8).replace(/[^\w.-]/g, ''))), 'image/webp');
+    if (chemin.startsWith('/hls/')) return fichier(req, res, lire(join(VIDEO, chemin.slice(5).replace(/[^\w.-]/g, ''))), chemin.endsWith('.ts') ? 'video/mp2t' : 'video/mp4');
 
-    if (chemin.startsWith('/h265/')) return repondre(res, 200, enH265(readFileSync(join(VIDEO, chemin.slice(6).replace(/[^\w.-]/g, '')))), 'video/mp2t');
+    if (chemin.startsWith('/h265/')) {
+      const ts = lire(join(VIDEO, chemin.slice(6).replace(/[^\w.-]/g, '')));
+      return fichier(req, res, ts && enH265(ts), 'video/mp2t');
+    }
 
     const flux = /^\/(?:(live|movie|series)\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.(\w+))?$/.exec(chemin);
     if (flux) {
@@ -177,7 +185,7 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
         return donner();
       }
       if (genre === 'live') return directContinu(req, res);
-      return ext === 'mkv' ? fichier(req, res, filmMkv(), 'video/x-matroska') : fichier(req, res, join(VIDEO, 'film.mp4'), 'video/mp4');
+      return ext === 'mkv' ? fichier(req, res, filmMkv(), 'video/x-matroska') : fichier(req, res, lire(join(VIDEO, 'film.mp4')), 'video/mp4');
     }
 
     if (/^\/timeshift\/demo\/secret\/\d+\/\d{4}-\d\d-\d\d:\d\d-\d\d\/\d+\.m3u8$/.test(chemin)) return repondre(res, 200, playlistFinie(base), 'application/vnd.apple.mpegurl');
@@ -276,9 +284,12 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     return l.join('\n') + '\n';
   }
 
+  // Devant l’appli, tout est lu et le film fabriqué d’avance : sur une machine chargée, s’y prendre à la demande le faisait attendre plus de dix secondes.
+  if (bavard) {
+    for (const d of [IMAGES, VIDEO]) for (const nom of existsSync(d) ? readdirSync(d) : []) lire(join(d, nom));
+    filmMkv();
+  }
   await new Promise<void>((ok) => serveur.listen(port, hote, ok));
-  // Devant l’appli, le film est prêt d’avance : sur une machine chargée, le fabriquer à la demande le faisait attendre plus de dix secondes.
-  if (bavard) filmMkv();
   const adresse = serveur.address();
   const reel = typeof adresse === 'object' && adresse ? adresse.port : port;
   return { url: `http://127.0.0.1:${reel}`, port: reel, journal, pannes, compte, fournisseur: f, arreter: () => new Promise<void>((ok) => (serveur.closeAllConnections(), serveur.close(() => ok()))) };
