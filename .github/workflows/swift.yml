@@ -48,6 +48,8 @@ jobs:
           path: swift/.spm
           key: spm-${{ hashFiles('swift/project.yml', 'swift/Paquets/VLCKit/Package.swift') }}
       - run: bash generer.sh && xcodebuild -version && swift --version
+      # Apple livre à part de quoi compiler les effets graphiques.
+      - run: xcrun metal --version 2> /dev/null || xcodebuild -downloadComponent MetalToolchain
       - name: Compiler
         run: |
           # Signée sur place : sans signature, le trousseau du simulateur refuse de garder les codes. Rapide comme sur l’iPhone, avec les aides des essais.
@@ -206,6 +208,8 @@ jobs:
           path: swift/.spm
           key: spm-${{ hashFiles('swift/project.yml', 'swift/Paquets/VLCKit/Package.swift') }}
       - run: bash generer.sh && xcodebuild -version && swift --version
+      # Apple livre à part de quoi compiler les effets graphiques.
+      - run: xcrun metal --version 2> /dev/null || xcodebuild -downloadComponent MetalToolchain
       - name: Compiler pour l’iPhone
         run: |
           xcodebuild -project Velvo.xcodeproj -scheme Velvo -clonedSourcePackagesDirPath .spm -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
