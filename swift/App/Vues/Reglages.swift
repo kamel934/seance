@@ -47,11 +47,15 @@ struct Reglages: View {
                     LabeledContent("Présentation") { HStack(spacing: 8) { Text(presentation); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) } }
                 }
                 .foregroundStyle(.white)
+            } header: { Text("Affichage") }
+            .listRowBackground(fond)
+            Section {
                 Picker("Ouvrir les vidéos", selection: $prefs.debout) {
                     Text("En paysage").tag(false)
                     Text("En portrait").tag(true)
                 }
-            } header: { Text("Affichage") }
+                Toggle("Lecture en arrière-plan", isOn: $prefs.arrierePlan).tint(.green)
+            } header: { Text("Lecture") } footer: { Text("En arrière-plan, le son continue quand tu quittes Velvo ou que l’écran est éteint.") }
             .listRowBackground(fond)
             Section {
                 if let g = modele.genresAChoisir.first {

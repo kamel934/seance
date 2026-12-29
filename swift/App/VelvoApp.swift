@@ -89,7 +89,12 @@ struct Racine: View {
             if devant { Connexion { rideau = false }.zIndex(1) }
         }
         .onAppear { rideau = modele.sources.isEmpty }
-        .onChange(of: modele.sources.isEmpty) { if modele.sources.isEmpty { rideau = true } }
+        .onChange(of: modele.sources.isEmpty) {
+            guard modele.sources.isEmpty else { return }
+            // Une vidéo rangée en bas ne continue pas derrière le rideau.
+            modele.lecture.arreter()
+            rideau = true
+        }
     }
 }
 
@@ -144,15 +149,19 @@ struct Onglets: View {
     var body: some View {
         @Bindable var lecture = modele.lecture
         @Bindable var rappels = modele.rappels
-        TabView(selection: $navigation.onglet) {
-            Tab(value: Onglet.accueil) { pile(.accueil) { Accueil() } } label: { repere("Accueil", "house") }
-            Tab(value: Onglet.direct) { pile(.direct) { Rayonnages(genre: .direct) } } label: { repere("Direct", "tv") }
-            Tab(value: Onglet.films) { pile(.films) { Rayonnages(genre: .films) } } label: { repere("Films", "film") }
-            Tab(value: Onglet.series) { pile(.series) { Rayonnages(genre: .series) } } label: { repere("Séries", "rectangle.stack") }
-            Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Recherche() } }
+        ZStack {
+            onglets
+                // Ces pages se regardent debout : pendant que le lecteur est couché, elles ne changent pas de mise en page.
+                .environment(\.horizontalSizeClass, .compact).environment(\.verticalSizeClass, .regular)
+                .environment(\.recouvert, lecture.pleinEcran).environment(\.placeEnBas, lecture.reduit ? Lecteur.Barre.place : 0)
+                .opacity(lecture.couvre ? 0 : 1).animation(nil, value: lecture.couvre)
+                .accessibilityHidden(lecture.pleinEcran)
+            // Au-dessus des pages, et non dans un écran à part : debout, on le tire vers le bas pour les retrouver.
+            if lecture.pleinEcran || lecture.reduit {
+                Lecteur()
+                    .transition(lecture.couche || lecture.reduit ? AnyTransition.opacity : AnyTransition.offset(y: 1100)).zIndex(1)
+            }
         }
-        .tabBarMinimizeBehavior(.never)
-        .modifier(BarreTele())
         .environment(navigation)
         // Une page ouverte sur une catégorie que l’on vient de masquer n’a plus rien à montrer.
         .onChange(of: modele.edition) {
@@ -163,14 +172,23 @@ struct Onglets: View {
                 }
             }
         }
-        // Ces pages se regardent debout : pendant que le lecteur est couché, elles ne changent pas de mise en page.
-        .environment(\.horizontalSizeClass, .compact).environment(\.verticalSizeClass, .regular).environment(\.recouvert, lecture.pleinEcran)
-        .fullScreenCover(isPresented: $lecture.pleinEcran) { Lecteur().environment(modele).font(.velvo(17)) }
         .sheet(isPresented: $lecture.telecommande) { Telecommande().environment(modele).font(.velvo(17)) }
         .alert("Les notifications sont coupées", isPresented: $rappels.refuse) {
             Button("Ouvrir les réglages") { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) } }
             Button("Plus tard", role: .cancel) {}
         } message: { Text("Autorise-les pour être prévenu avant le début d’un programme.") }
+    }
+
+    private var onglets: some View {
+        TabView(selection: $navigation.onglet) {
+            Tab(value: Onglet.accueil) { pile(.accueil) { Accueil().modifier(PlaceEnBas()) } } label: { repere("Accueil", "house") }
+            Tab(value: Onglet.direct) { pile(.direct) { Rayonnages(genre: .direct) } } label: { repere("Direct", "tv") }
+            Tab(value: Onglet.films) { pile(.films) { Rayonnages(genre: .films) } } label: { repere("Films", "film") }
+            Tab(value: Onglet.series) { pile(.series) { Rayonnages(genre: .series) } } label: { repere("Séries", "rectangle.stack") }
+            Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Recherche().modifier(PlaceEnBas()) } }
+        }
+        .tabBarMinimizeBehavior(.never)
+        .modifier(BarreTele())
     }
 
     /// Une icône fine : iOS remplit d’office celles de la barre.
@@ -179,21 +197,25 @@ struct Onglets: View {
     private func pile<V: View>(_ o: Onglet, @ViewBuilder _ racine: () -> V) -> some View {
         NavigationStack(path: Binding { navigation.chemins[o] ?? [] } set: { navigation.chemins[o] = $0 }) {
             racine().navigationDestination(for: Lieu.self) { l in
-                switch l {
-                case let .categorie(g, id): EnContinu(genre: g, depart: id)
-                case let .tout(g, id): PageTout(genre: g, id: id)
-                case let .oeuvre(g, id): PageOeuvre(genre: g, id: id)
-                case let .chaine(id): PageChaine(id: id)
-                case let .groupes(g): ChoixGroupes(genre: g)
-                case .ceSoir: CeSoir()
-                case .favoris: MesChaines()
-                case .maListe: MaListe()
-                case .telechargements: PageTelechargements()
-                case .reglages: Reglages()
-                case .masquees: CategoriesMasquees()
-                case .presentation: PagePresentation()
-                }
+                if case let .categorie(g, id) = l { EnContinu(genre: g, depart: id) } else { page(l).modifier(PlaceEnBas()) }
             }
+        }
+    }
+
+    @ViewBuilder private func page(_ l: Lieu) -> some View {
+        switch l {
+        case let .categorie(g, id): EnContinu(genre: g, depart: id)
+        case let .tout(g, id): PageTout(genre: g, id: id)
+        case let .oeuvre(g, id): PageOeuvre(genre: g, id: id)
+        case let .chaine(id): PageChaine(id: id)
+        case let .groupes(g): ChoixGroupes(genre: g)
+        case .ceSoir: CeSoir()
+        case .favoris: MesChaines()
+        case .maListe: MaListe()
+        case .telechargements: PageTelechargements()
+        case .reglages: Reglages()
+        case .masquees: CategoriesMasquees()
+        case .presentation: PagePresentation()
         }
     }
 }

@@ -27,6 +27,8 @@ final class PiloteVLC: Pilote {
     /// Le dernier saut, et si VLC a fini de charger depuis.
     private var saut: Task<Void, Never>?
     private var recharge = false
+    /// Hors de l’appli, VLC ne décode que le son.
+    private var cachee = false
     var rouvrir: () -> Void = {}
     var ferme: () -> Void = {}
 
@@ -55,7 +57,7 @@ final class PiloteVLC: Pilote {
         let l = VLCMediaPlayer(library: b), o = Oreille(self)
         (l.delegate, l.drawable, l.media, l.timeChangeUpdateInterval) = (o, dessin, m, 0.5)
         (lecteur, oreille, veut) = (l, o, true)
-        remplir(plein)
+        ajuster()
         Task {
             await partir()
             if o === oreille, veut { lecteur?.play() }
@@ -180,18 +182,33 @@ final class PiloteVLC: Pilote {
 
     fileprivate func direPistes() {
         guard let l = lecteur else { return }
+        // Une vidéo ouverte pendant que l’on est ailleurs : son image attendra.
+        taire()
         func decrire(_ t: [VLCMediaPlayer.Track]) -> [Piste] { t.enumerated().map { i, p in Piste(id: p.trackId, nom: nomLangue(p.language ?? "", p.trackDescription ?? "", i + 1), langue: p.language ?? "", active: p.isSelected) } }
         signaler(.pistes(audio: decrire(l.audioTracks), sousTitres: decrire(l.textTracks)))
         if let v = l.videoTracks.first(where: \.isSelected)?.video, v.height > 0 { signaler(.images([], actuelle: CGSize(width: Double(v.width), height: Double(v.height)))) }
     }
 
     func remplir(_ oui: Bool) {
+        if oui == plein { return }
         plein = oui
-        lecteur?.videoFitMode = oui ? .larger : .smaller
+        ajuster()
     }
+    private func ajuster() { lecteur?.videoFitMode = plein ? .larger : .smaller }
 
     var enPetit: Bool { dessin.enPetit }
     func rapetisser() { dessin.rapetisser() }
+    func fermerPetite() { dessin.fermerPetite() }
+    func cacher() {
+        cachee = true
+        taire()
+    }
+    private func taire() { if cachee, !enPetit, let l = lecteur, l.videoTracks.contains(where: \.isSelected) { l.deselectAllVideoTracks() } }
+    func montrer() {
+        guard cachee else { return }
+        cachee = false
+        if let l = lecteur, !l.videoTracks.isEmpty, !l.videoTracks.contains(where: \.isSelected) { l.selectTrack(at: 0, type: .video) }
+    }
     /// Quand les commandes prennent le bas de l’écran, les sous-titres montent d’autant.
     func monterSousTitres(de h: CGFloat) { dessin.monterSousTitres(de: h) }
 
@@ -274,6 +291,8 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
     func rapetisser() { enPetit ? fenetre?.stopPictureInPicture() : fenetre?.startPictureInPicture() }
     func fermerPetite() { if enPetit { fenetre?.stopPictureInPicture() } }
     func rafraichir() { fenetre?.invalidatePlaybackState() }
+    /// Seulement avec son bouton, jamais d’elle-même quand on quitte l’appli.
+    @objc nonisolated func canStartPictureInPictureAutomaticallyFromInline() -> Bool { false }
 
     func mediaController() -> (any VLCPictureInPictureMediaControlling)? { self }
     func pictureInPictureReady() -> ((any VLCPictureInPictureWindowControlling)?) -> Void {
@@ -301,6 +320,7 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
 struct VueVLC: UIViewRepresentable {
     let pilote: PiloteVLC
     var remplir: Bool
+    var arrondi: CGFloat = 0
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
         v.backgroundColor = .black
@@ -312,6 +332,7 @@ struct VueVLC: UIViewRepresentable {
             v.addSubview(pilote.dessin)
         }
         pilote.remplir(remplir)
+        context.animate { v.arrondirAGauche(arrondi) }
     }
 }
 #else
@@ -334,11 +355,15 @@ final class PiloteVLC: Pilote {
     func image(_: CGSize?) {}
     func vider() {}
     func rapetisser() {}
+    func fermerPetite() {}
+    func cacher() {}
+    func montrer() {}
     func monterSousTitres(de _: CGFloat) {}
 }
 struct VueVLC: View {
     let pilote: PiloteVLC
     var remplir: Bool
+    var arrondi: CGFloat = 0
     var body: some View { Color.black }
 }
 #endif

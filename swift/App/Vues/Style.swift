@@ -9,6 +9,8 @@ enum Teinte {
     static let surface = Color.white.opacity(0.12)
     /// Un bloc posé sur le fond : le pays ouvert.
     static let bloc = Color(red: 0.122, green: 0.133, blue: 0.169)
+    /// La vidéo rangée en bas, au-dessus des pages.
+    static let barre = Color(red: 0.165, green: 0.18, blue: 0.225)
     /// Le direct, et les cœurs.
     static let rouge = Color(red: 1, green: 0.27, blue: 0.227)
     static let rougeTexte = Color(red: 1, green: 0.55, blue: 0.51)

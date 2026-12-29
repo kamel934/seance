@@ -1,8 +1,17 @@
 import SwiftUI
 import VelvoCoeur
 
-/// Le lecteur : couché, il prend tout l’écran ; debout, l’image est en haut et la suite dessous.
+/// Le lecteur : couché, il prend tout l’écran ; debout, l’image est en haut et la suite dessous. Tirée vers le bas, elle se range au-dessus des onglets.
 struct Lecteur: View {
+    /// La vidéo rangée en bas, alignée sur la barre des onglets.
+    enum Barre {
+        static let bord: CGFloat = 21, hauteur: CGFloat = 62, image: CGFloat = 110, rayon: CGFloat = 16
+        /// Les onglets et un peu d’air, au-dessus de la marge du bas.
+        static let dessous: CGFloat = 57
+        /// Ce qu’elle cache des pages.
+        static let place: CGFloat = 78
+    }
+
     @Environment(Modele.self) private var modele
     @State private var visibles = true
     @State private var attente: Task<Void, Never>?
@@ -14,6 +23,11 @@ struct Lecteur: View {
     @State private var sansSuite = false
     /// L’écran a déjà pris le sens voulu.
     @State private var pose = false
+    /// Où le doigt tient l’image : 0 en haut, 1 rangée en bas. Absent quand il ne la tient pas.
+    @State private var chemin: CGFloat?
+    /// De combien la barre descend sous le doigt, pour s’en aller.
+    @State private var chute: CGFloat = 0
+    @GestureState private var doigt = false
 
     enum Panneau { case chaines, reglages }
     private struct Saut: Equatable { var secondes: Double, n: Int }
@@ -24,13 +38,10 @@ struct Lecteur: View {
             let droit = g.size.height >= g.size.width
             // À l’ouverture, l’écran est encore debout : on ne montre pas une mise en page qu’il va quitter aussitôt.
             let debout = droit && !enVa && (pose || !couche)
-            VStack(spacing: 0) {
-                ecran(debout).frame(height: debout ? (g.size.width * 9 / 16).rounded() : nil)
-                if debout { SousImage(panneau: $panneau) }
-            }
-            .onChange(of: droit, initial: true) { if droit != l.couche { pose = true } }
+            scene(g.size, debout).onChange(of: droit, initial: true) { if droit != l.couche { pose = true } }
         }
-        .background(.black)
+        // Le clavier d’une page passe devant la vidéo rangée en bas, sans la pousser.
+        .ignoresSafeArea(.keyboard)
         .statusBarHidden(l.couche).persistentSystemOverlays(visibles || !l.couche ? .automatic : .hidden)
         .onAppear {
             DelegueAppli.tourner(paysage: l.couche)
@@ -42,6 +53,17 @@ struct Lecteur: View {
             panneau = nil
             montrer()
         }
+        .onChange(of: l.pleinEcran) {
+            if l.reduit { panneau = nil }
+            if !l.pleinEcran { return }
+            // Rangée en bas puis rouverte couchée : là non plus, on ne montre pas l’écran debout qu’elle quitte.
+            if l.couche { pose = false }
+            (chemin, chute) = (nil, 0)
+            montrer()
+        }
+        // iOS a repris le geste à son compte : l’image revient où elle était.
+        .onChange(of: doigt) { if !doigt { reprendre() } }
+        .sensoryFeedback(.impact(weight: .light), trigger: l.reduit)
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             attente?.cancel()
@@ -56,20 +78,124 @@ struct Lecteur: View {
         .preferredColorScheme(.dark)
     }
 
-    /// L’image, et tout ce qui se pose dessus.
-    private func ecran(_ debout: Bool) -> some View {
-        let l = modele.lecture, s = l.seance, bords: Edge.Set = debout ? [] : .all
-        let ouvert = debout ? nil : panneau
+    /// Du haut de l’écran à la barre du bas, c’est toujours la même image : jamais recréée, la vidéo ne s’interrompt pas.
+    private func scene(_ taille: CGSize, _ debout: Bool) -> some View {
+        let petit = modele.lecture.reduit
+        let p: CGFloat = debout ? chemin ?? (petit ? 1 : 0) : 0
+        // Elle descend avec le doigt, et ne rapetisse vraiment qu’en arrivant.
+        let fin: CGFloat = p * p, echelle: CGFloat = 1 - (1 - Barre.image / max(1, taille.width)) * fin
+        let haut: CGFloat = (taille.width * 9 / 16).rounded(), course: CGFloat = max(1, taille.height - Barre.dessous - Barre.hauteur)
+        let y: CGFloat = course * p + chute
+        // Le noir s’efface en chemin, la suite tout de suite, et la barre se montre à l’arrivée.
+        let noir = Double(1 - p), suite = Double(max(0, 1 - p * 1.7)), barre = Double(max(0.02, p * 4 - 3))
+        return ZStack(alignment: .topLeading) {
+            // Plus grand que l’écran : pendant qu’il monte ou descend, iOS ne sait plus quelles marges lui faire couvrir.
+            Color.black.padding(-200).opacity(noir).allowsHitTesting(!petit)
+            if debout, p < 1 {
+                SousImage(panneau: $panneau).padding(.top, haut)
+                    .offset(y: course * p).opacity(suite).allowsHitTesting(p == 0)
+                    .transition(AnyTransition.offset(y: course).combined(with: .opacity))
+            }
+            if debout, p > 0 {
+                BarreReduite(enchaine: !sansSuite)
+                    .frame(width: max(0, taille.width - 2 * Barre.bord), height: Barre.hauteur)
+                    .offset(x: Barre.bord, y: y).opacity(barre)
+                    .allowsHitTesting(petit).simultaneousGesture(lever(course))
+            }
+            ecran(debout, p, arrondi: petit && chemin == nil ? Barre.rayon / echelle : 0)
+                .frame(width: debout ? taille.width : nil, height: debout ? haut : nil)
+                .scaleEffect(echelle, anchor: .topLeading).offset(x: Barre.bord * fin, y: y)
+                .allowsHitTesting(!petit).simultaneousGesture(tirer(course), isEnabled: debout && !petit)
+        }
+    }
+
+    /// L’image, et tout ce qui se pose dessus. `p` : de 0, en haut, à 1, rangée en bas.
+    private func ecran(_ debout: Bool, _ p: CGFloat, arrondi: CGFloat) -> some View {
+        let l = modele.lecture, s = l.seance, petit = l.reduit, bords: Edge.Set = debout ? [] : .all
+        let ouvert = debout ? nil : panneau, vues = Double(max(0, 1 - p * 5))
         return ZStack {
-            Group { if s.essai?.moteur == .vlc { VueVLC(pilote: l.vlc, remplir: remplir && !debout) } else { VueApple(pilote: l.apple, remplir: remplir && !debout) } }.ignoresSafeArea(edges: bords)
+            Group { if s.essai?.moteur == .vlc { VueVLC(pilote: l.vlc, remplir: remplir && !debout, arrondi: arrondi) } else { VueApple(pilote: l.apple, remplir: remplir && !debout, arrondi: arrondi) } }.ignoresSafeArea(edges: bords)
             if s.surTele { surAirPlay.ignoresSafeArea(edges: bords) }
-            gestes.ignoresSafeArea(edges: bords)
-            if let saut { voileSaut(saut, debout ? 180 : 320).ignoresSafeArea(edges: bords) }
-            if s.phase == .chargement, glisse == nil, !visibles || ouvert != nil { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
-            if s.phase == .panne, let p = s.panne { PanneLecture(p: p, debout: debout) } else if s.phase == .fin, let r = s.media?.suivant, !sansSuite { Suivant(r: r, debout: debout) { l.passerAuSuivant() } arreter: { withAnimation { sansSuite = true } } }
-            if ouvert == nil, visibles || s.phase == .panne { Commandes(debout: debout, panneau: $panneau, televiseurs: $televiseurs, glisse: $glisse, remplir: $remplir, toucher: retarder).transition(.opacity) }
+            if !petit {
+                gestes.ignoresSafeArea(edges: bords)
+                if let saut { voileSaut(saut, debout ? 180 : 320).ignoresSafeArea(edges: bords) }
+                if s.phase == .chargement, glisse == nil, !visibles || ouvert != nil { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
+                if s.phase == .panne, let p = s.panne { PanneLecture(p: p, debout: debout) }
+            }
+            // Rangée en bas, le compte à rebours continue sans se montrer.
+            if s.phase == .fin, let r = s.media?.suivant, !sansSuite { Suivant(r: r, debout: debout) { l.passerAuSuivant() } arreter: { withAnimation { sansSuite = true } }.opacity(petit ? 0 : 1) }
+            if !petit, ouvert == nil, visibles || s.phase == .panne { Commandes(debout: debout, panneau: $panneau, televiseurs: $televiseurs, glisse: $glisse, remplir: $remplir, toucher: retarder).opacity(vues).transition(.opacity) }
             if let ouvert { volet(ouvert) }
             if l.sEnVa { Color.black.ignoresSafeArea() }
+        }
+    }
+
+    // MARK: Ranger, rouvrir
+
+    /// Debout, l’image suit le doigt vers le bas. Lâchée assez loin, ou d’un coup sec, elle se range.
+    private func tirer(_ course: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .global)
+            .updating($doigt) { _, d, _ in d = true }
+            .onChanged { v in
+                let l = modele.lecture, y = v.translation.height
+                if chemin == nil {
+                    guard l.pleinEcran, !l.couche, !l.sEnVa, !l.tiree, glisse == nil, y > abs(v.translation.width) else { return }
+                    l.tiree = true
+                    l.couvrir(false)
+                }
+                chemin = min(1, max(0, (y - 14) / course))
+            }
+            .onEnded { v in
+                guard chemin != nil else { return }
+                let l = modele.lecture, y = v.translation.height, vite = v.velocity.height
+                if vite > 500 || (vite > -200 && y > course * 0.2) { l.reduire() } else { l.couvrir(true) }
+                withAnimation(Lecture.mouvement) { chemin = nil }
+                lacher()
+            }
+    }
+
+    /// Sur la barre : vers le haut, la vidéo remonte avec le doigt ; vers le bas, elle s’arrête.
+    private func lever(_ course: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($doigt) { _, d, _ in d = true }
+            .onChanged { v in
+                let l = modele.lecture, y = v.translation.height
+                if chemin == nil {
+                    guard l.reduit, !l.tiree, abs(y) > abs(v.translation.width) else { return }
+                    l.tiree = true
+                }
+                (chemin, chute) = (min(1, max(0, 1 + (y + 10) / course)), max(0, y - 10))
+            }
+            .onEnded { v in
+                guard chemin != nil else { return }
+                let l = modele.lecture, y = v.translation.height, vite = v.velocity.height
+                lacher()
+                if y > 45 || (y > 0 && vite > 500) {
+                    withAnimation(.easeOut(duration: 0.22)) { chute = 140 }
+                    return l.arreter()
+                }
+                if y < 0, vite < -500 || (vite < 200 && -y > course * 0.2) { l.agrandir() }
+                withAnimation(Lecture.mouvement) { (chemin, chute) = (nil, 0) }
+            }
+    }
+
+    /// Le bouton sous le doigt reçoit son toucher au même instant : il l’ignore encore un peu.
+    private func lacher() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            modele.lecture.tiree = false
+        }
+    }
+
+    /// Le geste s’est arrêté sans que le doigt se lève. S’il s’est levé, tout est déjà remis en place.
+    private func reprendre() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(80))
+            let l = modele.lecture
+            guard !doigt, chemin != nil, l.pleinEcran || l.reduit else { return }
+            if l.pleinEcran { l.couvrir(true) }
+            withAnimation(Lecture.mouvement) { (chemin, chute) = (nil, 0) }
+            lacher()
         }
     }
 
@@ -88,7 +214,7 @@ struct Lecteur: View {
 
     /// Ce que les commandes prennent en bas de l’image : les sous-titres passent au-dessus.
     private var hauteurCommandes: CGFloat {
-        if !visibles || voletOuvert { return 0 }
+        if !visibles || voletOuvert || modele.lecture.reduit { return 0 }
         return !modele.lecture.couche ? 44 : modele.lecture.seance.enDirect ? 84 : 48
     }
 
@@ -123,7 +249,8 @@ struct Lecteur: View {
                 .simultaneousGesture(MagnifyGesture().onEnded { v in if l.couche { withAnimation(.smooth(duration: 0.3)) { remplir = v.magnification > 1 } } })
                 .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in
                     let y = v.translation.height
-                    guard abs(y) > 60, abs(y) > abs(v.translation.width) * 1.5 else { return }
+                    // Debout, tirer l’image la range.
+                    guard l.couche, abs(y) > 60, abs(y) > abs(v.translation.width) * 1.5 else { return }
                     if direct { l.zapper(y < 0 ? 1 : -1) } else if y > 90 { l.fermer() }
                 })
         }
@@ -133,6 +260,7 @@ struct Lecteur: View {
     }
 
     private func basculer() {
+        if modele.lecture.tiree { return }
         if voletOuvert { return withAnimation(.snappy) { panneau = nil } }
         if visibles { withAnimation(.easeIn(duration: 0.2)) { visibles = false } } else { montrer() }
     }
@@ -223,6 +351,7 @@ private struct Commandes: View {
         let l = modele.lecture, s = l.seance
         return HStack(spacing: 14) {
             bouton("xmark", "Fermer") { l.fermer() }
+            if debout { bouton("chevron.down", "Ranger en bas") { l.reduire() } }
             if !debout {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.media?.titre ?? "").font(.velvo(20, .demi)).lineLimit(1)
@@ -244,7 +373,7 @@ private struct Commandes: View {
             }
         }
     }
-    private func bouton(_ icone: String, _ nom: String, _ faire: @escaping () -> Void) -> some View { BoutonRond(icone: icone, nom: nom, taille: debout ? 44 : 46, surImage: true, action: faire) }
+    private func bouton(_ icone: String, _ nom: String, _ faire: @escaping () -> Void) -> some View { BoutonRond(icone: icone, nom: nom, taille: debout ? 44 : 46, surImage: true) { modele.lecture.appui(faire) } }
     /// Debout, en bas à droite de l’image.
     private var pleinEcran: some View { bouton("arrow.up.left.and.arrow.down.right", "Plein écran") { modele.lecture.tourner() } }
 
@@ -252,7 +381,7 @@ private struct Commandes: View {
         let l = modele.lecture, s = l.seance
         return HStack(spacing: debout ? 34 : 54) {
             if s.enDirect { cote("backward.end.fill", "Chaîne précédente") { l.zapper(-1) } } else { cote("gobackward.10", "Reculer de 10 secondes") { s.sauter(-10) } }
-            Button { s.basculer(); toucher() } label: {
+            Button { l.appui { s.basculer(); toucher() } } label: {
                 Group {
                     if s.phase == .chargement, s.joue { ProgressView().controlSize(.large).tint(.white) } else { Image(systemName: s.phase == .fin ? "arrow.counterclockwise" : s.joue ? "pause.fill" : "play.fill").font(.system(size: debout ? 28 : 38, weight: .medium)).contentTransition(.identity) }
                 }
@@ -263,7 +392,7 @@ private struct Commandes: View {
         }
     }
     private func cote(_ icone: String, _ nom: String, _ faire: @escaping () -> Void) -> some View {
-        Button { faire(); toucher() } label: { Image(systemName: icone).font(.system(size: debout ? 20 : 27, weight: .medium)).frame(width: debout ? 48 : 62, height: debout ? 48 : 62).contentShape(.circle) }
+        Button { modele.lecture.appui { faire(); toucher() } } label: { Image(systemName: icone).font(.system(size: debout ? 20 : 27, weight: .medium)).frame(width: debout ? 48 : 62, height: debout ? 48 : 62).contentShape(.circle) }
             .buttonStyle(.plain).glassEffect(.surImage, in: .circle).accessibilityLabel(nom)
     }
 
@@ -276,7 +405,7 @@ private struct Commandes: View {
                 Spacer()
                 // Pendant le générique.
                 if let r = s.media?.suivant, s.duree > 0, s.duree - s.position < 45, s.phase == .lecture {
-                    Button { l.passerAuSuivant() } label: { Label("S\(r.saison ?? 1) É\(r.numero ?? 1)", systemImage: "forward.end.fill").font(.velvo(debout ? 15 : 17, .demi)).foregroundStyle(Teinte.encre).padding(.horizontal, debout ? 15 : 20).frame(height: debout ? 38 : 46).background(.white, in: .capsule) }.buttonStyle(Appui()).accessibilityLabel("Épisode suivant")
+                    Button { l.appui(l.passerAuSuivant) } label: { Label("S\(r.saison ?? 1) É\(r.numero ?? 1)", systemImage: "forward.end.fill").font(.velvo(debout ? 15 : 17, .demi)).foregroundStyle(Teinte.encre).padding(.horizontal, debout ? 15 : 20).frame(height: debout ? 38 : 46).background(.white, in: .capsule) }.buttonStyle(Appui()).accessibilityLabel("Épisode suivant")
                 }
             }
             HStack(spacing: debout ? 9 : 14) {
@@ -329,7 +458,7 @@ private struct Commandes: View {
         .padding(.bottom, 6)
     }
     private func pilule(_ nom: String, _ icone: String, _ faire: @escaping () -> Void) -> some View {
-        Button { faire(); toucher() } label: { Label(nom, systemImage: icone).font(.velvo(debout ? 15 : 17, .demi)).padding(.horizontal, debout ? 13 : 18).frame(height: debout ? 44 : 48).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.surImage, in: .capsule).fixedSize()
+        Button { modele.lecture.appui { faire(); toucher() } } label: { Label(nom, systemImage: icone).font(.velvo(debout ? 15 : 17, .demi)).padding(.horizontal, debout ? 13 : 18).frame(height: debout ? 44 : 48).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.surImage, in: .capsule).fixedSize()
     }
 }
 
@@ -356,13 +485,14 @@ struct Frise: View {
                 .onChanged { v in
                     guard duree > 0 else { return }
                     if glisse == nil {
-                        if abs(v.translation.width) < 4 { return }
+                        // Vers le bas, le doigt range la vidéo.
+                        if abs(v.translation.width) < 4 || abs(v.translation.height) > abs(v.translation.width) { return }
                         depart = position
                     }
                     glisse = min(duree, max(0, depart + v.translation.width / w * duree))
                 }
                 .onEnded { v in
-                    guard duree > 0 else { return }
+                    guard duree > 0, glisse != nil || abs(v.translation.height) < 14 else { return }
                     aller(glisse ?? v.location.x / w * duree)
                     glisse = nil
                 })
@@ -373,17 +503,81 @@ struct Frise: View {
     }
 }
 
+// MARK: - Rangée en bas
+
+/// La vidéo rangée en bas : ce qui passe, et de quoi la rouvrir, la mettre en pause ou l’arrêter. Le lecteur pose son image à gauche.
+private struct BarreReduite: View {
+    /// L’épisode suivant part tout seul.
+    let enchaine: Bool
+    @Environment(Modele.self) private var modele
+    /// Le temps que la barre s’efface, elle garde son titre.
+    @State private var dernier: Media?
+
+    var body: some View {
+        let l = modele.lecture, s = l.seance, m = s.media ?? dernier
+        HStack(spacing: 0) {
+            Button { l.appui(l.agrandir) } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(m?.titre ?? "").font(.velvo(15, .demi))
+                    if let d = detail(m) { Text(d).font(.velvo(13)).foregroundStyle(Teinte.secondaire) }
+                }
+                .lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(.leading, Lecteur.Barre.image + 12).contentShape(.rect)
+            }
+            .accessibilityLabel("Agrandir la vidéo, \(m?.titre ?? "")").accessibilityValue(detail(m) ?? "")
+            Button { l.appui(s.basculer) } label: {
+                Group {
+                    if s.phase == .chargement, s.joue { ProgressView().tint(.white) } else { Image(systemName: icone(s)).font(.system(size: 19, weight: .medium)).contentTransition(.identity) }
+                }
+                .frame(width: 46).frame(maxHeight: .infinity).contentShape(.rect)
+            }
+            .accessibilityLabel(s.phase == .panne ? "Réessayer" : s.phase == .fin ? "Revoir" : s.joue ? "Pause" : "Lecture")
+            Button { l.appui(l.arreter) } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 46).frame(maxHeight: .infinity).contentShape(.rect) }
+                .accessibilityLabel("Arrêter la vidéo")
+        }
+        .buttonStyle(.plain).foregroundStyle(.white).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .overlay(alignment: .bottom) { if let a = avancee { BarreAvancee(part: a.part, couleur: a.couleur).padding(.leading, Lecteur.Barre.image + 12).padding(.trailing, 16).padding(.bottom, 4).allowsHitTesting(false) } }
+        .glassEffect(.regular.tint(Teinte.barre.opacity(0.7)), in: .rect(cornerRadius: Lecteur.Barre.rayon, style: .continuous))
+        .onChange(of: s.media, initial: true) { if let m = s.media { dernier = m } }
+    }
+
+    private func icone(_ s: Seance) -> String {
+        switch s.phase {
+        case .panne: "arrow.clockwise"
+        case .fin: "arrow.counterclockwise"
+        default: s.joue ? "pause.fill" : "play.fill"
+        }
+    }
+    private func detail(_ m: Media?) -> String? {
+        let l = modele.lecture, s = l.seance
+        if s.phase == .panne { return s.panne?.titre }
+        if s.phase == .fin, enchaine, s.media?.suivant != nil { return "L’épisode suivant arrive" }
+        if s.enDirect { return modele.guide.enCours(l.chaineEnCours)?.titre ?? "En direct" }
+        if let t = m?.sousTitre { return t }
+        return s.duree > 0 ? Temps.reste(s.position, s.duree).majuscule : nil
+    }
+    /// Le chemin déjà fait, dans le film ou dans ce qui passe sur la chaîne.
+    private var avancee: (part: Double, couleur: Color)? {
+        let l = modele.lecture, s = l.seance
+        if !s.enDirect { return s.duree > 0 ? (part: s.position / s.duree, couleur: Color.white) : nil }
+        guard let p = modele.guide.enCours(l.chaineEnCours) else { return nil }
+        return (part: modele.maintenant.timeIntervalSince(p.debut) / max(1, p.duree), couleur: Teinte.rouge)
+    }
+}
+
 // MARK: - Fin et panne
 
 /// À la fin d’un épisode : le suivant démarre tout seul, sauf si on l’arrête.
 private struct Suivant: View {
     let r: Repere, debout: Bool
     let lire: () -> Void, arreter: () -> Void
+    @Environment(Modele.self) private var modele
     @State private var reste = 8
 
     var body: some View {
+        let l = modele.lecture
         HStack(spacing: debout ? 16 : 34) {
-            Button(action: lire) {
+            Button { l.appui(lire) } label: {
                 Fond(adresse: r.image, taille: .affiche, cote: 380).background(Teinte.de(r.titre)).frame(width: debout ? 150 : 330, height: debout ? 85 : 186)
                     .overlay { Image(systemName: "play.fill").font(.system(size: debout ? 17 : 26)).frame(width: debout ? 42 : 66, height: debout ? 42 : 66).background(.black.opacity(0.45), in: .circle) }.clipShape(.rect(cornerRadius: debout ? 12 : 20))
             }
@@ -393,8 +587,8 @@ private struct Suivant: View {
                 Text(r.titreEpisode ?? "Épisode \(r.numero ?? 1)").font(.velvo(debout ? 17 : 25, .gras)).tracking(-0.5).lineLimit(debout ? 1 : 2)
                 if !debout { Text("\(r.titre), saison \(r.saison ?? 1), épisode \(r.numero ?? 1)").font(.velvo(16)).foregroundStyle(Teinte.secondaire) }
                 HStack(spacing: debout ? 8 : 12) {
-                    Button("Lire", action: lire).buttonStyle(BoutonPlein(hauteur: debout ? 44 : 54)).frame(width: debout ? 88 : 130)
-                    Button("Arrêter", action: arreter).font(.velvo(debout ? 16 : 18, .demi)).buttonStyle(.plain).padding(.horizontal, debout ? 18 : 24).frame(height: debout ? 44 : 54).background(.white.opacity(0.16), in: .capsule)
+                    Button("Lire") { l.appui(lire) }.buttonStyle(BoutonPlein(hauteur: debout ? 44 : 54)).frame(width: debout ? 88 : 130)
+                    Button("Arrêter") { l.appui(arreter) }.font(.velvo(debout ? 16 : 18, .demi)).buttonStyle(.plain).padding(.horizontal, debout ? 18 : 24).frame(height: debout ? 44 : 54).background(.white.opacity(0.16), in: .capsule)
                 }
                 .padding(.top, debout ? 8 : 14)
             }
@@ -417,13 +611,13 @@ private struct PanneLecture: View {
     @Environment(Modele.self) private var modele
 
     var body: some View {
-        let s = modele.lecture.seance
+        let l = modele.lecture, s = l.seance
         VStack(spacing: debout ? 5 : 10) {
             Text(p.titre).font(.velvo(debout ? 18 : 25, .gras)).tracking(-0.4).multilineTextAlignment(.center)
             Text(p.detail).font(.velvo(debout ? 14 : 17)).foregroundStyle(Teinte.secondaire).multilineTextAlignment(.center).frame(maxWidth: 440)
             HStack(spacing: debout ? 8 : 12) {
-                if !p.definitive { Button("Réessayer") { s.reessayer() }.buttonStyle(BoutonPlein(hauteur: debout ? 44 : 54)).frame(width: debout ? 128 : 170) }
-                if s.enDirect { Button("Chaîne suivante") { modele.lecture.zapper(1) }.font(.velvo(debout ? 16 : 18, .demi)).buttonStyle(.plain).padding(.horizontal, debout ? 18 : 24).frame(height: debout ? 44 : 54).background(.white.opacity(0.16), in: .capsule) }
+                if !p.definitive { Button("Réessayer") { l.appui(s.reessayer) }.buttonStyle(BoutonPlein(hauteur: debout ? 44 : 54)).frame(width: debout ? 128 : 170) }
+                if s.enDirect { Button("Chaîne suivante") { l.appui { l.zapper(1) } }.font(.velvo(debout ? 16 : 18, .demi)).buttonStyle(.plain).padding(.horizontal, debout ? 18 : 24).frame(height: debout ? 44 : 54).background(.white.opacity(0.16), in: .capsule) }
             }
             .padding(.top, debout ? 6 : 14)
         }

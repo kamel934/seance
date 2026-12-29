@@ -26,16 +26,16 @@ final class Derangements {
     /// On a quitté l’appli, ou éteint l’écran, en pleine vidéo.
     private var quittee = false
 
-    init(_ seance: Seance, enPetit: @escaping () -> Bool) {
+    init(_ seance: Seance, _ lecture: Lecture) {
         let n = NotificationCenter.default
-        n.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak seance] m in
-            guard let seance, let brut = m.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+        n.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak seance, weak lecture] m in
+            guard let seance, let lecture, let brut = m.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             if AVAudioSession.InterruptionType(rawValue: brut) == .began { return seance.interrompre() }
             let propose = AVAudioSession.InterruptionOptions(rawValue: m.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume)
             Task {
                 // Après un appel, l’appli met un instant à revenir à l’écran. Si l’on est parti ailleurs, la vidéo attend.
                 try? await Task.sleep(for: .seconds(1))
-                seance.finInterruption(reprendre: propose && (UIApplication.shared.applicationState != .background || enPetit()))
+                seance.finInterruption(reprendre: propose && (UIApplication.shared.applicationState != .background || lecture.enPetit || lecture.arrierePlan))
             }
         }.store(in: &suivis)
         // Sans cela, le son passerait d’un coup sur le haut-parleur.
@@ -43,20 +43,21 @@ final class Derangements {
             guard let brut = m.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt, let seance, seance.joue else { return }
             if AVAudioSession.RouteChangeReason(rawValue: brut) == .oldDeviceUnavailable { seance.basculer() }
         }.store(in: &suivis)
-        // « Lecture », sur l’écran verrouillé, la reprend pour qui veut seulement l’écouter. Une radio, une télé, la petite fenêtre continuent.
-        n.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self, weak seance] _ in
-            guard let self, let seance, seance.joue, seance.image != nil, !seance.surTele else { return }
-            quittee = true
+        // On quitte l’appli, ou l’on éteint l’écran : le son continue si on l’a choisi, sinon la vidéo attend. Une radio, une télé, la petite fenêtre continuent.
+        n.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self, weak seance, weak lecture] _ in
+            guard let self, let seance, let lecture, seance.joue, seance.image != nil || seance.phase == .chargement, !seance.surTele else { return }
+            if !lecture.rapetisse { return partir(seance, lecture) }
+            // On vient de demander la petite fenêtre : elle met un instant à s’ouvrir.
             let appli = UIApplication.shared, sursis = appli.beginBackgroundTask(expirationHandler: nil)
             Task {
-                // La petite fenêtre met un instant à s’ouvrir.
                 try? await Task.sleep(for: .seconds(2))
-                if enPetit() { quittee = false } else if quittee, seance.joue { seance.basculer() }
+                if appli.applicationState == .background { partir(seance, lecture) }
                 appli.endBackgroundTask(sursis)
             }
         }.store(in: &suivis)
         // Au retour, un film attend qu’on le relance ; une chaîne, elle, a continué.
-        n.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self, weak seance] _ in
+        n.publisher(for: UIApplication.willEnterForegroundNotification).sink { [weak self, weak seance, weak lecture] _ in
+            lecture?.montrerImage()
             guard let self, quittee else { return }
             quittee = false
             if let seance, seance.enDirect, !seance.joue { seance.versDirect() }
@@ -64,6 +65,14 @@ final class Derangements {
         #if DEBUG
         if let f = ProcessInfo.processInfo.environment["VELVO_ARRIVE"] { Self.imiter(f) }
         #endif
+    }
+
+    private func partir(_ seance: Seance, _ lecture: Lecture) {
+        if lecture.enPetit { return }
+        if lecture.arrierePlan { return lecture.cacherImage() }
+        // « Lecture », sur l’écran verrouillé, la reprend pour qui veut seulement l’écouter.
+        quittee = true
+        if seance.joue { seance.basculer() }
     }
 
     #if DEBUG
@@ -123,6 +132,8 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         lecteur.allowsExternalPlayback = true
         lecteur.usesExternalPlaybackWhileExternalScreenIsActive = true
         lecteur.appliesMediaSelectionCriteriaAutomatically = false
+        // Quitter l’appli ne l’arrête pas d’office : c’est à nous de le dire, selon le réglage.
+        lecteur.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         (calque.videoGravity, calque.masksToBounds) = (.resizeAspect, true)
         horloge = lecteur.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in MainActor.assumeIsolated { self?.battre(t.seconds) } }
         lecteur.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] in self?.etat($0) }.store(in: &suivis)
@@ -333,14 +344,19 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     var peutRapetisser: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     var enPetit: Bool { petite?.isPictureInPictureActive == true }
 
-    /// La petite fenêtre s’ouvre aussi d’elle-même quand on quitte l’appli.
+    /// La petite fenêtre ne s’ouvre qu’avec son bouton, jamais d’elle-même quand on quitte l’appli.
     func preparerPetite() {
         guard petite == nil, peutRapetisser else { return }
         petite = AVPictureInPictureController(playerLayer: calque)
         petite?.delegate = self
-        petite?.canStartPictureInPictureAutomaticallyFromInline = true
+        petite?.canStartPictureInPictureAutomaticallyFromInline = false
     }
     func rapetisser() { enPetit ? petite?.stopPictureInPicture() : petite?.startPictureInPicture() }
+    func fermerPetite() { if enPetit { petite?.stopPictureInPicture() } }
+
+    /// Hors de l’appli, seul le son compte : une image encore accrochée à l’écran l’arrêterait.
+    func cacher() { if !enPetit, !lecteur.isExternalPlaybackActive { calque.player = nil } }
+    func montrer() { if calque.player !== lecteur { calque.player = lecteur } }
 
     nonisolated func pictureInPictureController(_: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler fini: @escaping (Bool) -> Void) {
         MainActor.assumeIsolated { rouvrir() }
@@ -349,10 +365,20 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_: AVPictureInPictureController) { MainActor.assumeIsolated { ferme() } }
 }
 
+extension UIView {
+    /// Rangée en bas, l’image épouse les coins gauches de sa barre ; à droite, elle touche le titre.
+    func arrondirAGauche(_ r: CGFloat) {
+        if layer.cornerRadius == r { return }
+        layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        (layer.cornerRadius, layer.cornerCurve, layer.masksToBounds) = (r, .continuous, r > 0)
+    }
+}
+
 /// L’image du lecteur de l’iPhone.
 struct VueApple: UIViewRepresentable {
     let pilote: PiloteApple
     var remplir: Bool
+    var arrondi: CGFloat = 0
 
     final class Vue: UIView {
         var calque: AVPlayerLayer?
@@ -369,7 +395,7 @@ struct VueApple: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Vue {
         let v = Vue()
-        v.calque = pilote.calque
+        (v.calque, v.backgroundColor) = (pilote.calque, .black)
         v.layer.addSublayer(pilote.calque)
         pilote.preparerPetite()
         return v
@@ -378,6 +404,7 @@ struct VueApple: UIViewRepresentable {
         if pilote.calque.superlayer !== v.layer { v.layer.addSublayer(pilote.calque) }
         pilote.calque.videoGravity = remplir ? .resizeAspectFill : .resizeAspect
         v.setNeedsLayout()
+        context.animate { v.arrondirAGauche(arrondi) }
     }
 }
 
@@ -415,7 +442,11 @@ final class EcranVerrouille {
         // Rien ne promet que ces ordres arrivent par le fil principal.
         func ordre(_ o: MPRemoteCommand, _ faire: @escaping @MainActor (Seance) -> Void) {
             o.addTarget { @Sendable [weak self] _ in
-                Task { @MainActor [weak self] in if let s = self?.lecture.seance { faire(s) } }
+                Task { @MainActor [weak self] in
+                    guard let l = self?.lecture else { return }
+                    l.dehors()
+                    faire(l.seance)
+                }
                 return .success
             }
         }
@@ -434,6 +465,7 @@ final class EcranVerrouille {
             o.addTarget { @Sendable [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let l = self?.lecture else { return }
+                    l.dehors()
                     if l.seance.enDirect { l.zapper(pas) } else if pas == 1 { l.passerAuSuivant() } else { l.seance.aller(0) }
                 }
                 return .success

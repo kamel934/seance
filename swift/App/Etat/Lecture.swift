@@ -7,14 +7,21 @@ import VelvoCoeur
     @ObservationIgnored private unowned let modele: Modele
     @ObservationIgnored private(set) lazy var seance: Seance = creerSeance()
     @ObservationIgnored private(set) lazy var tele: Tele = creerTele()
-    @ObservationIgnored private(set) lazy var apple: PiloteApple = PiloteApple { [unowned self] in seance.signaler($0) }
-    @ObservationIgnored private(set) lazy var vlc: PiloteVLC = PiloteVLC { [unowned self] in seance.signaler($0) }
+    @ObservationIgnored private(set) lazy var apple: PiloteApple = PiloteApple { [unowned self] in entendre($0) }
+    @ObservationIgnored private(set) lazy var vlc: PiloteVLC = PiloteVLC { [unowned self] in entendre($0) }
     @ObservationIgnored private(set) lazy var lien: LienGoogle = LienGoogle { [unowned self] in tele.signaler($0) }
     @ObservationIgnored private(set) lazy var ecranVerrouille: EcranVerrouille = EcranVerrouille(self)
     @ObservationIgnored private var derangements: Derangements?
 
     /// Le lecteur couvre l’écran.
-    var pleinEcran = false
+    private(set) var pleinEcran = false
+    /// Debout, on l’a tiré vers le bas : la vidéo continue dans une barre, et l’appli est libre.
+    private(set) var reduit = false
+    /// Il cache les pages depuis un moment : elles n’ont plus à se dessiner.
+    private(set) var couvre = false
+    @ObservationIgnored private var couverture: Task<Void, Never>?
+    /// On vient de demander la petite fenêtre, qui met un instant à s’ouvrir.
+    @ObservationIgnored private(set) var rapetisse = false
     /// Il s’en va : il n’en reste que du noir, le temps que l’écran se redresse.
     private(set) var sEnVa = false
     /// Couché sur tout l’écran ; sinon debout, avec la suite sous l’image.
@@ -39,7 +46,7 @@ import VelvoCoeur
             langues: { [unowned self] in modele.prefs.languesLecture },
             retenir: { [unowned self] in modele.prefs.languesLecture = $0 },
             patience: Self.patience))
-        derangements = Derangements(s) { [unowned self] in enPetit }
+        derangements = Derangements(s, self)
         return s
     }
     /// Un iPhone simulé n’a pas de carte graphique : une vidéo met bien plus longtemps à y démarrer.
@@ -58,12 +65,28 @@ import VelvoCoeur
             retrouver: { [unowned self] in await modele.media(cle: $0) }))
     }
 
+    // MARK: Hors de l’appli
+
+    /// Le son continue quand on quitte l’appli ou que l’on éteint l’écran.
+    var arrierePlan: Bool { modele.prefs.arrierePlan }
+    func cacherImage() { apple.cacher(); vlc.cacher() }
+    func montrerImage() { apple.montrer(); vlc.montrer() }
+    /// Un ordre vient de l’écran verrouillé : sans image à montrer, le son peut repartir.
+    func dehors() { if UIApplication.shared.applicationState == .background, !enPetit { cacherImage() } }
+
+    private func entendre(_ s: Signal) {
+        seance.signaler(s)
+        // Écran éteint, personne ne verrait l’annonce de l’épisode suivant, et iOS endort vite une appli muette : il part aussitôt.
+        if case .fin = s, seance.phase == .fin, arrierePlan, !enPetit, UIApplication.shared.applicationState == .background { passerAuSuivant() }
+    }
+
     // MARK: Lancer
 
-    func lancer(_ m: Media) {
+    /// `montrer` : rouvre le lecteur en grand. Sinon, une vidéo rangée en bas y reste.
+    func lancer(_ m: Media, montrer: Bool = true) {
         // Un seul écran par abonnement, le plus souvent : ce que l’on choisit part directement sur la télé.
         if tele.connexion != .aucune {
-            seance.fermer()
+            arreter()
             tele.envoyer(m)
             telecommande = true
             return
@@ -71,15 +94,17 @@ import VelvoCoeur
         ecranVerrouille.activer()
         brancher()
         if !m.memeLecture(seance.media) || seance.phase == .panne || seance.phase == .repos { seance.ouvrir(m) }
-        ouvrirPleinEcran()
+        if montrer || !(reduit || apple.enPetit) { ouvrirPleinEcran() }
+        // Choisie dans l’appli : l’image quitte sa petite fenêtre et revient dans le lecteur.
+        if montrer, enPetit { apple.fermerPetite(); vlc.fermerPetite() }
     }
 
-    func chaine(_ c: Chaine, dans g: Groupe) {
+    func chaine(_ c: Chaine, dans g: Groupe, montrer: Bool = true) {
         groupe = g
         modele.prefs.groupe = g
         modele.prefs.derniereChaine = c.id
         modele.guide.demander(c)
-        lancer(modele.media(c))
+        lancer(modele.media(c), montrer: montrer)
     }
 
     /// « Lecture » sur une affiche : le film, ou l’épisode où l’on en est.
@@ -100,34 +125,66 @@ import VelvoCoeur
         guard let c = chaineEnCours else { return }
         var l = modele.chaines(groupe)
         if !l.contains(where: { $0.id == c.id }) { l = modele.chaines(.toutes) }
-        if let v = l.voisine(de: c.id, pas), v.id != c.id { chaine(v, dans: groupe) }
+        if let v = l.voisine(de: c.id, pas), v.id != c.id { chaine(v, dans: groupe, montrer: false) }
     }
 
     /// Reprend un film, ou un épisode dont il faut parfois demander la liste.
     func reprendre(_ r: Repere) async { if let m = await modele.media(cle: r.cle) { lancer(m) } }
 
     var suivant: Media? { seance.media.flatMap(modele.mediaSuivant) }
-    func passerAuSuivant() { if let m = suivant { lancer(m) } }
+    func passerAuSuivant() { if let m = suivant { lancer(m, montrer: false) } }
 
     /// Referme le lecteur ; l’image peut continuer dans sa petite fenêtre.
     func fermer() {
         quitterPleinEcran()
-        if !apple.enPetit, !vlc.enPetit { arreter() }
+        if !enPetit { arreter() }
     }
-    private func arreter() {
+    /// Arrête la vidéo, et retire la barre où elle était rangée.
+    func arreter() {
         seance.fermer()
         ecranVerrouille.eteindre()
+        if reduit { withAnimation(.easeOut(duration: 0.22)) { reduit = false } }
     }
     /// `commeAvant` : au retour de la petite fenêtre, dans le sens où on l’avait laissé.
     private func ouvrirPleinEcran(commeAvant: Bool = false) {
         fermeture?.cancel()
         if !pleinEcran || sEnVa {
             tenuCouche = Self.tenue
-            if tenuCouche == true { couche = true } else if !commeAvant { couche = !modele.prefs.debout }
-            // Rappelé alors qu’il s’en allait.
-            if pleinEcran { DelegueAppli.tourner(paysage: couche) }
+            // Rangée en bas, on la regardait debout : la suivante s’ouvre de la même façon.
+            if tenuCouche == true { couche = true } else if reduit { couche = false } else if !commeAvant { couche = !modele.prefs.debout }
+            // Le lecteur est déjà là, rangé en bas ou en train de s’en aller.
+            if pleinEcran || reduit { DelegueAppli.tourner(paysage: couche) }
+            // Le clavier de la recherche passerait devant l’image.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        (sEnVa, pleinEcran) = (false, true)
+        // Couché, l’écran tourne aussitôt : le noir le précède de peu.
+        withAnimation(reduit ? Self.mouvement : couche ? .easeOut(duration: 0.15) : .smooth(duration: 0.35)) { (sEnVa, pleinEcran, reduit) = (false, true, false) }
+        couvrir(true)
+    }
+
+    // MARK: Ranger en bas
+
+    /// Le ressort qui range la vidéo ou la rouvre.
+    static let mouvement = Animation.spring(duration: 0.36, bounce: 0.1)
+    /// Le doigt déplace la vidéo : le bouton d’où il est parti le suit, et se croirait touché quand il se lève.
+    @ObservationIgnored var tiree = false
+    func appui(_ faire: () -> Void) { if !tiree { faire() } }
+
+    /// Debout, la vidéo se range au-dessus des onglets.
+    func reduire() {
+        guard pleinEcran, !couche, !sEnVa else { return }
+        couvrir(false)
+        withAnimation(Self.mouvement) { (pleinEcran, reduit) = (false, true) }
+    }
+    func agrandir() { if reduit { ouvrirPleinEcran() } }
+    /// Les pages réapparaissent dès que l’image bouge ; elles s’effacent une fois le lecteur bien en place.
+    func couvrir(_ oui: Bool) {
+        couverture?.cancel()
+        if !oui { return couvre = false }
+        couverture = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled, pleinEcran, !sEnVa { couvre = true }
+        }
     }
 
     // MARK: Couché ou debout
@@ -160,9 +217,10 @@ import VelvoCoeur
     /// L’écran se redresse, puis le lecteur se referme. En même temps, iOS hésiterait entre couché et debout, et les pages du dessous garderaient des marges d’écran couché.
     @discardableResult private func quitterPleinEcran(apres attente: Double = 0) -> Task<Void, Never>? {
         guard pleinEcran, !sEnVa else { return fermeture }
+        couvrir(false)
         // Debout, il n’y a rien à redresser : il se referme aussitôt.
         if attente == 0, DelegueAppli.debout {
-            pleinEcran = false
+            withAnimation(.smooth(duration: 0.32)) { pleinEcran = false }
             return nil
         }
         sEnVa = true
@@ -170,7 +228,7 @@ import VelvoCoeur
             if attente > 0 { try? await Task.sleep(for: .seconds(attente)) }
             if Task.isCancelled { return }
             await DelegueAppli.redresser()
-            if !Task.isCancelled { pleinEcran = false }
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { pleinEcran = false } }
         }
         return fermeture
     }
@@ -178,14 +236,16 @@ import VelvoCoeur
     /// La petite fenêtre : on y revient d’un geste, et la fermer arrête la vidéo.
     private func brancher() {
         let rouvrir = { [unowned self] in if seance.media != nil { ouvrirPleinEcran(commeAvant: true) } }
-        let ferme = { [unowned self] in if !pleinEcran || sEnVa { arreter() } }
+        let ferme = { [unowned self] in if !(pleinEcran || reduit) || sEnVa { arreter() } }
         (apple.rouvrir, apple.ferme, vlc.rouvrir, vlc.ferme, apple.vlc) = (rouvrir, ferme, rouvrir, ferme, vlc)
     }
     var enPetit: Bool { apple.enPetit || vlc.enPetit }
     func rapetisser() {
+        rapetisse = true
         if seance.essai?.moteur == .vlc { vlc.rapetisser() } else { apple.rapetisser() }
         // Le lecteur se referme une fois la petite fenêtre ouverte.
         Task {
+            defer { rapetisse = false }
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(100))
                 if enPetit {
@@ -200,10 +260,10 @@ import VelvoCoeur
 
     /// Envoie sur cette télé ce que l’on regarde, ou ce titre.
     func versTele(_ a: Appareil, _ voulu: Media? = nil) {
-        var m = seance.media ?? voulu
-        if seance.media != nil, m?.genre != .direct { m?.depart = seance.phase == .fin ? 0 : seance.position }
-        seance.fermer()
-        ecranVerrouille.eteindre()
+        var m = voulu ?? seance.media
+        // Celle que l’on regarde continue là-bas où elle en est. Une autre peut avoir été choisie pendant qu’elle est rangée en bas.
+        if let ici = seance.media, ici.genre != .direct, m?.memeLecture(ici) == true { m?.depart = seance.phase == .fin ? 0 : seance.position }
+        arreter()
         // La feuille où l’on a choisi la télé se referme d’abord, puis le lecteur ; la télécommande s’ouvre ensuite.
         let couvert = pleinEcran, depart = quitterPleinEcran(apres: 0.5)
         tele.connecter(a, m)

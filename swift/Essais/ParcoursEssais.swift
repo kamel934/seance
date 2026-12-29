@@ -23,11 +23,11 @@ import XCTest
         a.launch()
     }
     /// Garde aussi une photo de l’iPhone pendant que l’on est ailleurs. Simulé, il n’ouvre jamais la petite fenêtre : quitter l’appli revient à éteindre l’écran.
-    private func quitterEtRevenir(_ nom: String) {
+    private func quitterEtRevenir(_ nom: String, pendant s: Double = 5) {
         XCUIDevice.shared.press(.home)
         let limite = Date().addingTimeInterval(15)
         while a.state == .runningForeground, Date() < limite { attendre(0.3) }
-        photo(nom, apres: 5)
+        photo(nom, apres: s)
         a.activate()
         attendre(2)
     }
@@ -254,9 +254,11 @@ import XCTest
         print("MESURE \(quoi) : image au bout de \(Int(Date().timeIntervalSince(debut))) s")
     }
     /// L’écran montre-t-il autre chose que du noir, de part et d’autre des commandes ? Couché ou debout, ces points sont dans l’image.
-    private var image: Bool {
+    private var image: Bool { eclaire([(0.32, 0.3), (0.68, 0.3), (0.32, 0.7), (0.68, 0.7)]) }
+    /// L’un de ces points de l’écran est-il autre chose que du noir ?
+    private func eclaire(_ points: [(Double, Double)]) -> Bool {
         guard let g = XCUIScreen.main.screenshot().image.cgImage else { return false }
-        return [(0.32, 0.3), (0.68, 0.3), (0.32, 0.7), (0.68, 0.7)].contains { x, y in
+        return points.contains { x, y in
             guard let un = g.cropping(to: CGRect(x: Double(g.width) * x, y: Double(g.height) * y, width: 1, height: 1)) else { return false }
             var p = [UInt8](repeating: 0, count: 4)
             p.withUnsafeMutableBytes { m in
@@ -765,29 +767,7 @@ import XCTest
 
     /// L’image en haut de l’écran, et la suite dessous : les chaînes, le film et ses réglages, ou les épisodes.
     func testDebout() {
-        /// Attend que l’écran ait tourné.
-        func sens(_ couche: Bool, _ quoi: String, ligne: UInt = #line) {
-            let limite = Date().addingTimeInterval(20)
-            while (a.frame.width > a.frame.height) != couche, Date() < limite { attendre(0.3) }
-            XCTAssertEqual(a.frame.width > a.frame.height, couche, "\(quoi) : l’écran n’est pas dans le bon sens", line: ligne)
-            attendre(1.5)
-            if couche { return }
-            XCTAssertEqual(video.frame.width, a.frame.width, accuracy: 1, "\(quoi) : l’image ne prend pas toute la largeur", line: ligne)
-            XCTAssertEqual(video.frame.height, a.frame.width * 9 / 16, accuracy: 2, "\(quoi) : l’image n’est pas en 16/9", line: ligne)
-        }
-        func tourner(debout: Bool, ligne: UInt = #line) {
-            commandes(ligne: ligne)
-            toucher(a.buttons[debout ? "Passer en portrait" : "Plein écran"].firstMatch, debout ? "passer en portrait" : "plein écran", ligne: ligne)
-            sens(!debout, "le bouton", ligne: ligne)
-        }
-        // On tient l’iPhone debout, et les vidéos s’ouvrent couchées : un essai interrompu a pu laisser les deux autrement.
-        XCUIDevice.shared.orientation = .portrait
-        ouvrir()
-        onglet("Accueil")
-        toucher(a.buttons["Réglages"].firstMatch, "réglages", 20)
-        toucher(commence("Ouvrir les vidéos"), "le réglage du sens")
-        toucher(a.buttons["En paysage"].firstMatch, "en paysage")
-        attendre(1)
+        ouvrirEnPaysage()
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
@@ -870,6 +850,250 @@ import XCTest
         tourner(debout: false)
         fermerLecteur()
         photo("131-couche-ferme", apres: 1)
+    }
+
+    /// On tient l’iPhone debout, et les vidéos s’ouvrent couchées : un essai interrompu a pu laisser les deux autrement.
+    private func ouvrirEnPaysage() {
+        XCUIDevice.shared.orientation = .portrait
+        ouvrir()
+        onglet("Accueil")
+        toucher(a.buttons["Réglages"].firstMatch, "réglages", 20)
+        toucher(commence("Ouvrir les vidéos"), "le réglage du sens")
+        toucher(a.buttons["En paysage"].firstMatch, "en paysage")
+        attendre(1)
+    }
+    /// Attend que l’écran ait pris ce sens. Debout, l’image est en haut et prend toute la largeur.
+    private func sens(_ couche: Bool, _ quoi: String, ligne: UInt = #line) {
+        let limite = Date().addingTimeInterval(20)
+        while (a.frame.width > a.frame.height) != couche, Date() < limite { attendre(0.3) }
+        XCTAssertEqual(a.frame.width > a.frame.height, couche, "\(quoi) : l’écran n’est pas dans le bon sens", line: ligne)
+        attendre(1.5)
+        guard !couche, present(video, "\(quoi) : l’image", ligne: ligne) else { return }
+        XCTAssertEqual(video.frame.width, a.frame.width, accuracy: 1, "\(quoi) : l’image ne prend pas toute la largeur", line: ligne)
+        XCTAssertEqual(video.frame.height, a.frame.width * 9 / 16, accuracy: 2, "\(quoi) : l’image n’est pas en 16/9", line: ligne)
+        XCTAssertEqual(video.frame.minY, 62, accuracy: 2, "\(quoi) : l’image n’est pas en haut", line: ligne)
+    }
+    private func tourner(debout: Bool, ligne: UInt = #line) {
+        commandes(ligne: ligne)
+        toucher(a.buttons[debout ? "Passer en portrait" : "Plein écran"].firstMatch, debout ? "passer en portrait" : "plein écran", ligne: ligne)
+        sens(!debout, "le bouton", ligne: ligne)
+    }
+
+    // MARK: Rangée en bas
+
+    /// La vidéo rangée en bas, au-dessus des onglets.
+    private var barre: XCUIElement { commence("Agrandir la vidéo") }
+    private func glisser(_ de: Double, _ vers: Double, vitesse: CGFloat = 900, garder: Double = 0.1) {
+        point(0.5, de).press(forDuration: 0.05, thenDragTo: point(0.5, vers), withVelocity: XCUIGestureVelocity(vitesse), thenHoldForDuration: garder)
+    }
+    /// Tire l’image vers le bas. Le doigt part du bouton du milieu, qui ne doit rien en faire.
+    private func rangerEnBas(_ quoi: String, ligne: UInt = #line) {
+        commandes(ligne: ligne)
+        glisser(0.195, 0.75)
+        rangee(quoi, ligne: ligne)
+    }
+    /// La barre est là, l’image y bouge, et le lecteur ne couvre plus rien.
+    private func rangee(_ quoi: String, ligne: UInt = #line) {
+        guard present(barre, "\(quoi) : la barre du bas", ligne: ligne) else { return }
+        attendre(1.2)
+        XCTAssertFalse(video.exists, "\(quoi) : le lecteur couvre encore l’écran", line: ligne)
+        XCTAssertTrue(a.buttons["Pause"].firstMatch.waitForExistence(timeout: 8), "\(quoi) : la vidéo s’est arrêtée", line: ligne)
+        XCTAssertTrue(eclaire([(0.09, 0.855), (0.17, 0.872), (0.25, 0.89), (0.09, 0.89), (0.25, 0.855)]), "\(quoi) : l’image rangée en bas est noire", line: ligne)
+        XCTAssertTrue(bouge(CGRect(x: 0.07, y: 0.848, width: 0.2, height: 0.05)), "\(quoi) : l’image rangée en bas est figée", line: ligne)
+    }
+    /// Ce morceau de l’écran change-t-il d’un instant à l’autre ?
+    private func bouge(_ zone: CGRect) -> Bool {
+        func morceau() -> Data? {
+            guard let g = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+            let l = CGFloat(g.width), h = CGFloat(g.height)
+            return g.cropping(to: CGRect(x: zone.minX * l, y: zone.minY * h, width: zone.width * l, height: zone.height * h)).flatMap { UIImage(cgImage: $0).pngData() }
+        }
+        let avant = morceau()
+        for _ in 0..<8 {
+            attendre(1.5)
+            if morceau() != avant { return true }
+        }
+        return false
+    }
+
+    /// Debout, l’image se tire vers le bas : elle continue au-dessus des onglets pendant que l’on se promène. Ce que l’on relance revient en grand, et reste debout.
+    func testReduire() {
+        ouvrirEnPaysage()
+        onglet("Direct")
+        toucher(bouton("Generales"), "catégorie", 20)
+        attendre(2)
+        toucher(bouton("1, UNE"), "chaîne")
+        depart("la chaîne à ranger")
+        // Debout en tournant l’iPhone, et non par le bouton : les prochaines vidéos s’ouvriraient sinon debout d’elles-mêmes.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        attendre(1.5)
+        XCUIDevice.shared.orientation = .portrait
+        sens(false, "l’iPhone redressé")
+        // Un petit geste ne suffit pas.
+        commandes()
+        glisser(0.195, 0.27, vitesse: 150)
+        attendre(1)
+        sens(false, "le petit geste")
+        XCTAssertTrue(a.buttons["Pause"].firstMatch.exists, "le petit geste a mis la vidéo en pause")
+        let rafale = Rafale()
+        glisser(0.195, 0.75, vitesse: 190, garder: 0.6)
+        for (i, p) in rafale.finir().enumerated() { Self.ranger(p, "140-geste-\(i + 1)") }
+        rangee("la chaîne")
+        photo("141-rangee-chaines")
+        // On se promène : la vidéo suit, et ne cache la fin d’aucune page.
+        onglet("Films")
+        photo("142-rangee-films", apres: 2)
+        onglet("Recherche")
+        photo("143-rangee-recherche", apres: 2)
+        onglet("Accueil")
+        attendre(1)
+        for _ in 0..<3 { a.swipeUp() }
+        let fin = a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Version")).firstMatch
+        if present(fin, "la fin des réglages") { XCTAssertLessThan(fin.frame.maxY, barre.frame.minY, "la barre cache la fin de la page") }
+        photo("144-rangee-fin-de-page")
+        rangee("après la promenade")
+        // Une autre chaîne, alors que les vidéos s’ouvrent couchées : elle s’ouvre en grand, et debout.
+        onglet("Direct")
+        toucher(bouton("2, DEUX"), "une autre chaîne")
+        sens(false, "la chaîne relancée")
+        photo("145-relancee-debout", apres: 5)
+        // Par le bouton, puis en touchant la barre.
+        commandes()
+        toucher(a.buttons["Ranger en bas"].firstMatch, "ranger en bas")
+        rangee("par le bouton")
+        toucher(barre, "la barre")
+        sens(false, "la barre touchée")
+        // Tirée vers le haut, elle s’ouvre ; vers le bas, elle s’arrête.
+        rangerEnBas("la deuxième fois")
+        glisser(0.872, 0.4)
+        sens(false, "la barre tirée vers le haut")
+        rangerEnBas("la troisième fois")
+        glisser(0.872, 0.96, vitesse: 500)
+        XCTAssertTrue(barre.waitForNonExistence(timeout: 8), "la barre reste là")
+        XCTAssertFalse(video.exists, "le lecteur s’est rouvert")
+        photo("146-rangee-arretee", apres: 1)
+    }
+
+    /// Un film lu par VLC, puis un épisode : rangés en bas, ils avancent, et l’épisode suivant s’enchaîne sans rouvrir le lecteur.
+    func testReduireFilms() {
+        ouvrirEnPaysage()
+        onglet("Recherche")
+        guard toucher(a.searchFields.firstMatch, "champ de recherche", 20) else { return }
+        a.searchFields.firstMatch.typeText("dernier mer\n")
+        guard toucher(bouton("Le Dernier Méridien, 2026"), "Le Dernier Méridien") else { return }
+        attendre(2)
+        let deja = a.buttons["Reprendre"].firstMatch
+        toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
+        depart("le film à ranger")
+        tourner(debout: true)
+        commandes()
+        let avant = minutage()
+        rangerEnBas("le film")
+        photo("150-rangee-film")
+        toucher(barre, "la barre")
+        sens(false, "le film rouvert")
+        commandes()
+        XCTAssertGreaterThan(minutage(), avant + 2, "le film n’a pas avancé en bas")
+        rangerEnBas("le film, de nouveau")
+        toucher(a.buttons["Arrêter la vidéo"].firstMatch, "arrêter la vidéo")
+        XCTAssertTrue(barre.waitForNonExistence(timeout: 8), "la barre reste là")
+        photo("151-rangee-film-arrete", apres: 1)
+
+        // Le bouton a mis les vidéos debout : l’épisode s’ouvre ainsi.
+        ouvrir()
+        onglet("Recherche")
+        guard toucher(a.searchFields.firstMatch, "champ de recherche", 20) else { return }
+        a.searchFields.firstMatch.typeText("les mar\n")
+        guard toucher(bouton("Les Marées, 2026"), "Les Marées"), toucher(commence("1. L’île"), "premier épisode", 30) else { return }
+        attendre(3)
+        sens(false, "l’épisode")
+        attendre(4)
+        commandes()
+        // Assez tôt pour que la barre soit en place avant la fin.
+        toucherFrise(0.85)
+        attendre(2)
+        rangerEnBas("l’épisode")
+        photo("152-rangee-episode", apres: 0.5)
+        let limite = Date().addingTimeInterval(90)
+        while !detail.hasPrefix("S1 É2"), Date() < limite {
+            if detail.hasPrefix("L’épisode suivant") { photo("153-rangee-annonce", apres: 0) }
+            attendre(1)
+        }
+        XCTAssertTrue(detail.hasPrefix("S1 É2"), "l’épisode suivant ne part pas : \(detail)")
+        rangee("l’épisode suivant")
+        photo("154-rangee-episode-suivant")
+        toucher(barre, "la barre")
+        sens(false, "l’épisode rouvert")
+        tourner(debout: false)
+        fermerLecteur()
+    }
+    /// Ce qui est écrit sous le titre, dans la barre.
+    private var detail: String { barre.exists ? barre.value as? String ?? "" : "" }
+
+    // MARK: Hors de l’appli
+
+    private func arrierePlan(_ oui: Bool, ligne: UInt = #line) {
+        onglet("Accueil")
+        toucher(a.buttons["Réglages"].firstMatch, "réglages", 20, ligne: ligne)
+        let s = a.switches["Lecture en arrière-plan"].firstMatch
+        descendre(vers: s)
+        guard present(s, "le réglage", ligne: ligne) else { return }
+        if (s.value as? String == "1") != oui { s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
+        attendre(1)
+        XCTAssertEqual(s.value as? String, oui ? "1" : "0", "le réglage n’a pas changé", line: ligne)
+    }
+
+    /// Sans le réglage, un film attend que l’on revienne. Avec lui, le son continue, et l’image reprend au retour, avec le lecteur d’Apple comme avec VLC.
+    func testArrierePlan() {
+        func absence(_ quoi: String, _ nom: String, continue oui: Bool, ligne: UInt = #line) {
+            commandes(ligne: ligne)
+            let avant = minutage(ligne: ligne), debut = Date()
+            quitterEtRevenir(nom, pendant: 14)
+            commandes(ligne: ligne)
+            XCTAssertTrue(a.buttons[oui ? "Pause" : "Lecture"].firstMatch.waitForExistence(timeout: 8), oui ? "\(quoi) s’est arrêté hors de l’appli" : "\(quoi) a continué sans qu’on le demande", line: ligne)
+            let avance = Double(minutage(ligne: ligne) - avant), dehors = Date().timeIntervalSince(debut)
+            print("MESURE \(quoi) : \(Int(avance)) s de vidéo en \(Int(dehors)) s, dont l’absence")
+            if oui { XCTAssertGreaterThan(avance, dehors * 0.6, "\(quoi) n’a pas avancé hors de l’appli", line: ligne) } else { XCTAssertLessThan(avance, dehors * 0.6, "\(quoi) a avancé hors de l’appli", line: ligne) }
+            attendre(2)
+            XCTAssertTrue(image, "\(quoi) : l’image ne revient pas", line: ligne)
+            photo(nom + "-retour", apres: 0.5)
+            if oui { suivi(ligne: ligne) }
+        }
+        func lancer(_ mots: String, _ fiche: String, _ quoi: String, ligne: UInt = #line, _ bouton: () -> XCUIElement) {
+            onglet("Recherche")
+            guard toucher(a.searchFields.firstMatch, "champ de recherche", 20, ligne: ligne) else { return }
+            a.searchFields.firstMatch.typeText(mots)
+            guard toucher(self.bouton(fiche), fiche, ligne: ligne) else { return }
+            attendre(2)
+            toucher(bouton(), quoi, 30, ligne: ligne)
+            depart(quoi, ligne: ligne)
+            attendre(2)
+        }
+        let episode = { self.commence("1. L’île") }
+        ouvrirEnPaysage()
+        retour()
+        arrierePlan(false)
+        lancer("les mar\n", "Les Marées, 2026", "l’épisode qui attend", episode)
+        absence("l’épisode", "160-attend", continue: false)
+        fermerLecteur()
+
+        ouvrir()
+        arrierePlan(true)
+        photo("161-reglage")
+        lancer("les mar\n", "Les Marées, 2026", "l’épisode qui continue", episode)
+        XCTAssertFalse(parVlc(), "un MP4 se lit avec le lecteur d’Apple")
+        absence("l’épisode écouté", "162-continue", continue: true)
+        fermerLecteur()
+
+        ouvrir()
+        lancer("dernier mer\n", "Le Dernier Méridien, 2026", "le film qui continue") {
+            let deja = self.a.buttons["Reprendre"].firstMatch
+            return deja.exists ? deja : self.a.buttons["Lecture"].firstMatch
+        }
+        XCTAssertTrue(parVlc(8), "le film n’est pas lu par VLC")
+        absence("le film écouté", "163-continue-vlc", continue: true)
+        fermerLecteur()
+        arrierePlan(false)
     }
 
     // MARK: Le reste

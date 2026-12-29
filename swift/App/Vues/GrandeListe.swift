@@ -29,6 +29,16 @@ struct Tranche<L: Identifiable & Equatable>: Identifiable, Equatable where L.ID 
 extension EnvironmentValues {
     /// Le lecteur recouvre cette page.
     @Entry var recouvert = false
+    /// Ce que la vidéo rangée en bas cache de cette page.
+    @Entry var placeEnBas: CGFloat = 0
+}
+
+/// De quoi faire défiler la fin d’une page au-dessus de la vidéo rangée en bas. Les grandes listes s’en chargent elles-mêmes.
+struct PlaceEnBas: ViewModifier {
+    @Environment(\.placeEnBas) private var place
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: place).allowsHitTesting(false).accessibilityHidden(true) }
+    }
 }
 
 /// Une longue liste aux hauteurs connues d’avance : elle saute n’importe où d’un coup, sans calculer ce qu’elle ne montre pas.
@@ -66,6 +76,9 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
 
     func updateUIView(_ cadre: Cadre, context: Context) {
         let t = cadre.table
+        // Recouverte, elle ne bouge plus ; elle prend sa nouvelle place en réapparaissant.
+        if context.environment.recouvert { cadre.figee = true }
+        cadre.place = context.environment.placeEnBas
         cadre.figee = context.environment.recouvert
         // Derrière le lecteur, ses milliers de lignes n’ont rien à dire à VoiceOver.
         t.accessibilityElementsHidden = context.environment.recouvert
@@ -76,6 +89,11 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
     /// Ce qui tient la table. Derrière le lecteur, l’écran se couche, mais elle garde la taille et la place qu’elle avait debout : iOS retirait sinon le titre collé, et ne le remettait pas toujours au retour.
     final class Cadre: UIView {
         let table: Table
+        var place: CGFloat = 0 { didSet { if place != oldValue, !figee { poserPlace() } } }
+        private func poserPlace() {
+            table.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: place, right: 0)
+            table.verticalScrollIndicatorInsets = table.contentInset
+        }
         var figee = false {
             didSet {
                 guard figee != oldValue else { return }
@@ -85,7 +103,7 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
                     table.contentInsetAdjustmentBehavior = .never
                     table.contentInset = marges
                 } else {
-                    table.contentInset = .zero
+                    poserPlace()
                     table.contentInsetAdjustmentBehavior = .always
                     setNeedsLayout()
                 }

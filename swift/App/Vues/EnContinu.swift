@@ -91,6 +91,7 @@ struct EnContinu: View {
     @State private var tranches: [Tranche<LigneContenu>] = []
     /// Pour la règle.
     @State private var categories: [Categorie] = []
+    @Environment(\.placeEnBas) private var place
     /// Où reprendre quand la présentation change.
     @State private var reprise: String?
 
@@ -110,7 +111,7 @@ struct EnContinu: View {
                 .id(p)
         }
         .ignoresSafeArea()
-        .overlay { if regle { Regle(categories: categories, defilement: defilement) } }
+        .overlay { if regle { Regle(categories: categories, defilement: defilement).padding(.bottom, place) } }
         .background(Teinte.fond)
         .navigationTitle(pays?.nom ?? genre.nom).navigationBarTitleDisplayMode(.inline)
         .toolbar { barre }
