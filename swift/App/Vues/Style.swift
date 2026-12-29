@@ -30,9 +30,10 @@ extension Font {
 
 /// Le bouton blanc des actions principales.
 struct BoutonPlein: ButtonStyle {
+    var hauteur: CGFloat = 54
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.font(.velvo(18, .demi)).foregroundStyle(Teinte.encre).lineLimit(1)
-            .frame(maxWidth: .infinity, minHeight: 54).background(.white, in: .capsule)
+        c.label.font(.velvo(hauteur < 50 ? 16 : 18, .demi)).foregroundStyle(Teinte.encre).lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: hauteur).background(.white, in: .capsule)
             .scaleEffect(c.isPressed ? 0.97 : 1).animation(.snappy(duration: 0.2), value: c.isPressed)
     }
 }
@@ -96,11 +97,12 @@ struct Etiquette: View {
 struct BarreAvancee: View {
     let part: Double
     var couleur = Color.white
+    var epaisseur: CGFloat = 3
     var body: some View {
         GeometryReader { g in
             Capsule().fill(.white.opacity(0.2)).overlay(alignment: .leading) { Capsule().fill(couleur).frame(width: max(3, g.size.width * min(1, max(0, part)))) }
         }
-        .frame(height: 3).accessibilityHidden(true)
+        .frame(height: epaisseur).accessibilityHidden(true)
     }
 }
 
@@ -145,8 +147,22 @@ struct BoutonRond: View {
     var actif = false
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Image(systemName: icone).font(.system(size: taille * 0.42, weight: .medium)).foregroundStyle(actif ? Teinte.encre : .white).frame(width: taille, height: taille).contentShape(.circle) }
-            .buttonStyle(.plain).glassEffect(surImage ? .surImage : .regular.tint(.white.opacity(actif ? 1 : 0.08)).interactive(), in: .circle)
+        Button(action: action) { IconeRonde(icone: icone, taille: taille, actif: actif) }.rond(surImage: surImage, actif: actif)
             .accessibilityLabel(nom).accessibilityAddTraits(actif ? .isSelected : [])
+    }
+}
+
+/// L’icône d’un bouton rond, ou d’un menu qui lui ressemble.
+struct IconeRonde: View {
+    let icone: String
+    var taille: CGFloat = 44
+    var actif = false
+    var body: some View { Image(systemName: icone).font(.system(size: taille * 0.42, weight: .medium)).foregroundStyle(actif ? Teinte.encre : .white).frame(width: taille, height: taille).contentShape(.circle) }
+}
+
+extension View {
+    /// Le rond de verre autour d’une `IconeRonde`.
+    func rond(surImage: Bool = false, actif: Bool = false) -> some View {
+        buttonStyle(.plain).glassEffect(surImage ? .surImage : .regular.tint(.white.opacity(actif ? 1 : 0.08)).interactive(), in: .circle)
     }
 }

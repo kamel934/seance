@@ -43,6 +43,17 @@ struct Reglages: View {
             } header: { Text("Ouvrir en premier") } footer: { Text("Le pays déjà déplié en haut de chaque liste.") }
             .listRowBackground(fond)
             Section {
+                Button { navigation.aller(.presentation) } label: {
+                    LabeledContent("Présentation") { HStack(spacing: 8) { Text(presentation); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) } }
+                }
+                .foregroundStyle(.white)
+                Picker("Ouvrir les vidéos", selection: $prefs.debout) {
+                    Text("En paysage").tag(false)
+                    Text("En portrait").tag(true)
+                }
+            } header: { Text("Affichage") }
+            .listRowBackground(fond)
+            Section {
                 if let g = modele.genresAChoisir.first {
                     Button { navigation.aller(.groupes(g)) } label: {
                         LabeledContent("Groupes affichés") { HStack(spacing: 8) { Text(modele.partiel ? "Une partie" : "Tous"); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) } }
@@ -53,7 +64,6 @@ struct Reglages: View {
                     LabeledContent("Catégories masquées") { HStack(spacing: 8) { Text("\(modele.masquees.count)"); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) } }
                 }
                 .foregroundStyle(.white)
-                Toggle("Contenus pour adultes", isOn: $prefs.adultes).tint(Teinte.rouge).onChange(of: prefs.adultes) { modele.refaire() }
             } header: { Text("Contenu") }
             .listRowBackground(fond)
             CleTmdb().listRowBackground(fond)
@@ -70,6 +80,11 @@ struct Reglages: View {
     }
 
     private var fond: Color { .white.opacity(0.07) }
+    /// La même partout, ou une par onglet.
+    private var presentation: String {
+        let l = Set(Genre.allCases.map { modele.prefs.presentation($0) })
+        return l.count == 1 ? l.first?.nom ?? "" : "Selon l’onglet"
+    }
     private func nomRayon(_ r: RayonVu) -> String { [r.rayon.nom.isEmpty ? nil : r.rayon.prefixe, r.nom].compactMap { $0 }.joined(separator: " ") }
 }
 

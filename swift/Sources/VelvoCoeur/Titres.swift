@@ -390,8 +390,10 @@ private let motsConnus: [String: String] = [
     "EUROSPORT": "Eurosport", "RAMADAN": "Ramadan", "STAR": "Star", "WARS": "Wars", "BOLLYWOOD": "Bollywood", "ANIMATIONS": "animation",
 ]
 private let types: Set<String> = ["FILM", "FILMS", "MOVIE", "MOVIES", "VOD", "SERIE", "SERIES", "SÉRIE", "SÉRIES", "CHAINE", "CHAINES", "CHAÎNE", "CHAÎNES", "CHANNEL", "CHANNELS"]
-private let adulteVu = Motif(#"(?:^|[^\p{L}])(?:xxx|adulte?s?|porno?|erotique|érotique|erotic|x-rated)(?![\p{L}])|18\s?\+|\+\s?18"#, sansCasse: true)
-private let jeuneAdulte = Motif(#"(?:jeunes?|young)\s+adult"#, sansCasse: true)
+/// Une catégorie réservée aux adultes, dans les langues des fournisseurs les plus courants.
+private let adulteVu = Motif(#"(?:^|[^\p{L}])(?:x-rated|xxx|adult(?:e|es|s|o|os|a|as|i|en)?|erwachsene[nr]?|volwassenen|yet[iıİ][sş]k[iıİ]n\p{L}*|взросл\p{L}*|للكبار|porn(?:o|os|s)?|[ée]roti(?:c|ca|co|k|que|ques)|playboy|brazzers|hustler|dorcel)(?![\p{L}])|18\s?\+|\+\s?18"#, sansCasse: true)
+/// « Young adult » est un genre de romans, et « Adult Swim » une chaîne de dessins animés.
+private let pasAdulte = Motif(#"(?:jeunes?|young)\s+adult|adult\s+(?:swim|animation)"#, sansCasse: true)
 private let coupeCategorie = Motif(#"\s*[|:\[\](){}»>]+\s*|\s+[–—\-]+\s+"#)
 private let codeCourt = Motif(#"^\p{Lu}{2,3}$"#)
 private let scienceFiction = Motif(#"\bsci(?:ence)?[ -]?fi(?:ction)?\b"#, sansCasse: true)
@@ -401,7 +403,7 @@ private let apresTiret = Motif(#" - \p{L}"#)
 /// `pays: false` : le préfixe est déjà retiré, et plus aucun mot n’est pris pour un pays.
 public func lireNomCategorie(_ brut: String, pays lisPays: Bool = true) -> CategorieLue {
     var e = Etiquettes()
-    let adulte = adulteVu.correspond(brut) && !jeuneAdulte.correspond(brut)
+    let adulte = adulteVu.correspond(brut) && !pasAdulte.correspond(brut)
     var gardes: [String] = []
     var type = ""
     let segments = coupeCategorie.couper(preparer(brut)).filter { !$0.isEmpty }

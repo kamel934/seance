@@ -9,7 +9,7 @@ struct Accueil: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 32) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 VStack(spacing: 14) {
                     enTete
                     if modele.vitrine.une.isEmpty { if modele.vide { attente } } else { Vedette(titres: modele.vitrine.une, couleur: $couleur) }

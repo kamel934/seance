@@ -13,11 +13,17 @@ struct Tranche<L: Identifiable & Equatable>: Identifiable, Equatable where L.ID 
 @Observable final class Defilement {
     /// Le repère de la ligne qui se trouve en haut.
     fileprivate(set) var repere: String?
-    @ObservationIgnored fileprivate var sauter: ((_ ligne: String?, _ tranche: String?, _ anime: Bool) -> Void)?
+    @ObservationIgnored fileprivate var sauter: ((But, _ anime: Bool) -> Void)?
 
-    func aller(tranche: String, anime: Bool = false) { sauter?(nil, tranche, anime) }
-    func aller(ligne: String, anime: Bool = true) { sauter?(ligne, nil, anime) }
-    func enHaut() { sauter?(nil, nil, true) }
+    enum But {
+        case haut, tranche(String), ligne(String)
+        /// Cette ligne au milieu, sauf si on la voit déjà.
+        case voir(String)
+    }
+    func aller(tranche: String, anime: Bool = false) { sauter?(.tranche(tranche), anime) }
+    func aller(ligne: String, anime: Bool = true) { sauter?(.ligne(ligne), anime) }
+    func voir(ligne: String) { sauter?(.voir(ligne), true) }
+    func enHaut(anime: Bool = true) { sauter?(.haut, anime) }
 }
 
 extension EnvironmentValues {
@@ -29,8 +35,10 @@ extension EnvironmentValues {
 struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIViewRepresentable where L.ID == String {
     let tranches: [Tranche<L>]
     let defilement: Defilement
-    /// La tranche montrée en premier.
-    var depart: String?
+    /// Ce que l’on montre en premier.
+    var depart: Defilement.But?
+    /// Celle dont dépendent les hauteurs : si elle change, tout est à remesurer.
+    var largeur: CGFloat = 0
     /// Ce qui se trouve au-dessus de tout et défile avec le reste.
     var tete: (vue: AnyView, hauteur: CGFloat)?
     var indicateur = true
@@ -114,7 +122,7 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
         private weak var table: UITableView?
         private var enTete: (UIView & UIContentView)?
         /// Le saut du départ, refait tant que l’écran n’a pas fini de se poser.
-        private var depart: (tranche: String, jusque: Date)?
+        private var depart: (but: Defilement.But, jusque: Date)?
 
         init(_ v: GrandeListe) { vue = v }
 
@@ -138,9 +146,9 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
         }
 
         private func suivreLesOrdres() {
-            vue.defilement.sauter = { [weak self] ligne, tranche, anime in
+            vue.defilement.sauter = { [weak self] but, anime in
                 self?.depart = nil
-                self?.sauter(ligne, tranche, anime)
+                self?.sauter(but, anime)
             }
         }
 
@@ -149,8 +157,8 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
                 if vue.defilement.repere == nil { DispatchQueue.main.async { [weak self] in if let t = self?.table { self?.suivre(t) } } }
                 return
             }
-            if d.jusque == .distantFuture { depart = (d.tranche, Date().addingTimeInterval(0.8)) } else if Date() > d.jusque { return depart = nil }
-            sauter(nil, d.tranche, false)
+            if d.jusque == .distantFuture { depart = (d.but, Date().addingTimeInterval(0.8)) } else if Date() > d.jusque { return depart = nil }
+            sauter(d.but, false)
         }
 
         func mettre(_ v: GrandeListe, _ t: UITableView, anime: Bool) {
@@ -159,6 +167,7 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
             if avant.defilement !== v.defilement { suivreLesOrdres() }
             poserTete(t)
             if avant.tranches != v.tranches { remplir(anime: anime) }
+            if avant.largeur != v.largeur { t.reloadData() }
             // Un titre collé garde sinon ce qu’il montrait à son arrivée, même quand sa tranche n’en a plus.
             for s in vue.tranches.indices {
                 guard let h = t.headerView(forSection: s) else { continue }
@@ -196,18 +205,26 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
 
         private func hauteurCollee(_ section: Int) -> CGFloat { vue.tranches.indices.contains(section) ? vue.hauteurTitre(vue.tranches[section]) : 0 }
 
-        private func sauter(_ ligne: String?, _ tranche: String?, _ anime: Bool) {
+        private func sauter(_ but: Defilement.But, _ anime: Bool) {
             guard let table, let source else { return }
-            var y = -table.adjustedContentInset.top
-            if let ligne {
-                guard let ip = source.indexPath(for: ligne) else { return }
-                y += table.rectForRow(at: ip).minY - hauteurCollee(ip.section)
-            } else if let tranche {
-                guard let s = vue.tranches.firstIndex(where: { $0.id == tranche }) else { return }
+            let marges = table.adjustedContentInset
+            var y = -marges.top
+            switch but {
+            case .haut: break
+            case let .tranche(id):
+                guard let s = vue.tranches.firstIndex(where: { $0.id == id }) else { return }
                 y += table.rect(forSection: s).minY
+            case let .ligne(id):
+                guard let ip = source.indexPath(for: id) else { return }
+                y += table.rectForRow(at: ip).minY - hauteurCollee(ip.section)
+            case let .voir(id):
+                guard let ip = source.indexPath(for: id) else { return }
+                let r = table.rectForRow(at: ip), haut = marges.top + hauteurCollee(ip.section), bas = table.bounds.height - marges.bottom
+                if r.minY >= table.contentOffset.y + haut, r.maxY <= table.contentOffset.y + bas { return suivre(table) }
+                y = r.midY - (haut + bas) / 2
             }
-            let fond = table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height
-            y = max(-table.adjustedContentInset.top, min(y, fond))
+            let fond = table.contentSize.height + marges.bottom - table.bounds.height
+            y = max(-marges.top, min(y, fond))
             if abs(y - table.contentOffset.y) > 0.5 { table.setContentOffset(CGPoint(x: 0, y: y), animated: anime) }
             suivre(table)
         }
@@ -250,6 +267,20 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
             h.contentConfiguration = UIHostingConfiguration { vue.titre(t).ignoresSafeArea() }.margins(.all, 0).minSize(width: 0, height: 0)
             // iOS ne lit pas de lui-même le texte d’un titre collé.
             if let lu = vue.titreLu { (h.isAccessibilityElement, h.accessibilityLabel, h.accessibilityTraits) = (true, lu(t), .header) }
+        }
+    }
+}
+
+/// Donne sa largeur à la page. Couchée derrière le lecteur, elle garde celle qu’elle avait debout.
+struct Mesuree<Contenu: View>: View {
+    @ViewBuilder let contenu: (CGFloat) -> Contenu
+    @Environment(\.recouvert) private var recouvert
+    @State private var gardee: CGFloat?
+
+    var body: some View {
+        GeometryReader { g in
+            contenu(max(280, recouvert ? gardee ?? g.size.width : g.size.width))
+                .onChange(of: recouvert ? nil : g.size.width, initial: true) { _, l in if let l { gardee = l } }
         }
     }
 }

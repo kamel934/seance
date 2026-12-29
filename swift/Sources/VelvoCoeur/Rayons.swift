@@ -89,22 +89,18 @@ extension Catalogue {
         return l
     }
 
-    /// Retire ce que l’on ne veut pas voir : les préfixes écartés de chaque genre, les catégories masquées, et ce qui est réservé aux adultes.
+    /// Retire ce que l’on ne veut pas voir : les préfixes écartés de chaque genre, et les catégories masquées. Ce qui est réservé aux adultes ne se montre jamais.
     /// `toujours` : ce que l’utilisateur a mis de côté lui-même reste, d’où que cela vienne.
-    public func filtre(ecartes: [Genre: Set<String>] = [:], masquees: Set<String> = [], adultes: Bool, toujours: Set<String> = []) -> Catalogue {
+    public func filtre(ecartes: [Genre: Set<String>] = [:], masquees: Set<String> = [], toujours: Set<String> = []) -> Catalogue {
         // Un genre dont il ne resterait rien reste entier : le fournisseur a renommé les préfixes que l’on gardait.
         let ecartes = ecartes.filter { g, e in !e.isEmpty && categories.contains { $0.genre == g && !$0.adulte && !e.contains($0.prefixe ?? "") } }
-        if adultes, masquees.isEmpty, ecartes.isEmpty { return self }
         var c = self
-        c.categories = categories.filter { k in
-            if masquees.contains(k.id) { return false }
-            return k.adulte ? adultes : ecartes[k.genre]?.contains(k.prefixe ?? "") != true
-        }
+        c.categories = categories.filter { k in !k.adulte && !masquees.contains(k.id) && ecartes[k.genre]?.contains(k.prefixe ?? "") != true }
         let visibles = Set(c.categories.map(\.id))
         func garder<T: Contenu>(_ l: [T], _ g: Genre) -> [T] {
             let entier = ecartes[g] == nil
             return l.filter { x in
-                if x.adulte, !adultes { return false }
+                if x.adulte { return false }
                 return (x.categories.isEmpty ? entier : x.categories.contains(where: visibles.contains)) || toujours.contains(x.id)
             }
         }

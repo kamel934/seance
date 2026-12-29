@@ -18,7 +18,7 @@ struct Recherche: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 22) {
                 if net.isEmpty { recentes } else if let r { if r.vide { rien(r.pour).padding(.top, 100) } else { resultats(r) } }
             }
             .padding(.vertical, 12)
@@ -90,8 +90,8 @@ struct Recherche: View {
         if !x.chaines.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 titre("Chaînes", x.chaines.count)
-                ForEach(x.chaines.prefix(toutes ? 200 : 5)) { c in LigneChaine(c: c) { garder(); modele.lecture.chaine(c, dans: .toutes) }.frame(height: agrandi(80)).padding(.trailing, 8) }
-                if x.chaines.count > 5, !toutes { Button("Voir les \(x.chaines.count) chaînes") { withAnimation(.snappy) { toutes = true } }.font(.velvo(17, .demi)).frame(minHeight: 48).padding(.horizontal, marge) }
+                ForEach(x.chaines.prefix(toutes ? 200 : 5)) { c in LigneChaine(c: c) { garder(); modele.lecture.chaine(c, dans: .toutes) }.frame(height: agrandi(52)).padding(.trailing, 8) }
+                if x.chaines.count > 5, !toutes { Button("Voir les \(x.chaines.count) chaînes") { withAnimation(.snappy) { toutes = true } }.font(.velvo(16, .demi)).frame(minHeight: 44).padding(.horizontal, marge) }
             }
         }
         if !r.programmes.isEmpty {
@@ -104,16 +104,16 @@ struct Recherche: View {
             VStack(alignment: .leading, spacing: 4) {
                 titre("Catégories", nil)
                 ForEach(r.categories) { k in
-                    Button { garder(); navigation.ouvrir(k) } label: {
-                        HStack(spacing: 14) {
-                            ImageCategorie(genre: k.genre, images: modele.etalage.images(k.id), nom: k.court, largeur: 88, hauteur: 50, rayon: 12)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(k.court.isEmpty ? k.nom : k.court).font(.velvo(17, .demi)).lineLimit(1)
-                                Text([[k.prefixe, k.nomRayon.isEmpty ? nil : k.nomRayon].compactMap { $0 }.joined(separator: " "), k.genre.compter(k.nombre)].filter { !$0.isEmpty }.joined(separator: ", ")).font(.velvo(15)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                    Button { garder(); navigation.ouvrir(k, en: modele.prefs.presentation(k.genre)) } label: {
+                        HStack(spacing: 12) {
+                            ImageCategorie(genre: k.genre, images: modele.etalage.images(k.id), nom: k.titre, largeur: 58, hauteur: 37, rayon: 8)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(k.titre).font(.velvo(16, .demi)).lineLimit(1)
+                                Text([[k.prefixe, k.nomRayon.isEmpty ? nil : k.nomRayon].compactMap { $0 }.joined(separator: " "), k.genre.compter(k.nombre)].filter { !$0.isEmpty }.joined(separator: ", ")).font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                             }
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, marge).padding(.vertical, 7).contentShape(.rect)
+                        .padding(.horizontal, marge).padding(.vertical, 6).contentShape(.rect)
                     }
                     .buttonStyle(Appui())
                 }
@@ -124,15 +124,15 @@ struct Recherche: View {
     private func garder() { modele.prefs.retenirRecherche(saisie) }
     private func titre(_ t: String, _ n: Int?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(t).font(.velvo(22, .gras)).tracking(-0.3)
-            if let n, n > 1 { Text(n == 200 ? "200 et plus" : "\(n)").font(.velvo(16, .moyen)).foregroundStyle(Teinte.secondaire) }
+            Text(t).font(.velvo(20, .gras)).tracking(-0.3)
+            if let n, n > 1 { Text(n == 200 ? "200 et plus" : "\(n)").font(.velvo(15, .moyen)).foregroundStyle(Teinte.secondaire) }
         }
         .padding(.horizontal, marge).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
     private func affiches(_ t: String, _ l: [Oeuvre], _ g: Genre) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             titre(t, l.count)
-            ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 12) { ForEach(l) { o in CaseOeuvre(u: Une(genre: g, oeuvre: o), largeur: 124).simultaneousGesture(TapGesture().onEnded { garder() }) } }.padding(.horizontal, marge) }
+            ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 10) { ForEach(l) { o in CaseOeuvre(u: Une(genre: g, oeuvre: o), largeur: 100).simultaneousGesture(TapGesture().onEnded { garder() }) } }.padding(.horizontal, marge) }
                 .scrollIndicators(.hidden).scrollClipDisabled()
         }
     }

@@ -19,24 +19,22 @@ public struct Region: Identifiable, Sendable, Equatable {
 }
 
 extension Catalogue {
-    /// Les régions d’un genre, dans l’ordre du fournisseur ; ce qui est réservé aux adultes vient en dernier.
+    /// Les régions d’un genre, dans l’ordre du fournisseur. Ce qui est réservé aux adultes n’y est pas.
     public func regions(_ g: Genre) -> [Region] {
         var regions: [Region] = []
         var ou: [String: Int] = [:]
         var rangs: [String: Int] = [:]
-        let siennes = categories.filter { $0.genre == g && $0.nombre > 0 }
-        for k in siennes.filter({ !$0.adulte }) + siennes.filter(\.adulte) {
-            let cle = k.adulte ? "+18" : k.prefixe ?? ""
+        for k in categories where k.genre == g && k.nombre > 0 && !k.adulte {
+            let cle = k.prefixe ?? ""
             let r = ou[cle] ?? regions.count
             if r == regions.count {
                 ou[cle] = r
-                regions.append(Region(id: cle, nom: k.adulte ? "Adultes" : k.prefixe ?? "Autres", rayons: []))
+                regions.append(Region(id: cle, nom: k.prefixe ?? "Autres", rayons: []))
             }
-            let rayon = k.adulte ? "+18|" : k.rayon
-            let i = rangs[rayon] ?? regions[r].rayons.count
+            let i = rangs[k.rayon] ?? regions[r].rayons.count
             if i == regions[r].rayons.count {
-                rangs[rayon] = i
-                regions[r].rayons.append(RayonVu(rayon: Rayon(id: rayon, prefixe: k.adulte ? "Adultes" : k.prefixe, nom: k.adulte ? "" : k.nomRayon), categories: []))
+                rangs[k.rayon] = i
+                regions[r].rayons.append(RayonVu(rayon: Rayon(id: k.rayon, prefixe: k.prefixe, nom: k.nomRayon), categories: []))
             }
             regions[r].rayons[i].categories.append(k)
             regions[r].rayons[i].rayon.nombres[g, default: 0] += k.nombre
@@ -58,13 +56,13 @@ public struct Prefixe: Identifiable, Sendable, Equatable {
 }
 
 extension Catalogue {
-    /// Tous les préfixes d’un genre, dans l’ordre du fournisseur. Ce qui est réservé aux adultes n’y est pas : un réglage à part s’en occupe.
+    /// Tous les préfixes d’un genre, dans l’ordre du fournisseur.
     /// Le pays de l’utilisateur passe en premier dans les exemples et les images : « EU », c’est là que se trouve la France.
     public func prefixes(_ g: Genre, region: String?, langue: String?) -> [Prefixe] {
         var l: [Prefixe] = []
         // Où va chaque catégorie, et celles qui prêtent une image.
         var ou: [String: Int] = [:], vitrines: [[String]] = [], images: [String: String] = [:]
-        for r in regions(g) where r.rayons.first?.categories.first?.adulte != true {
+        for r in regions(g) {
             let siens = Set(r.rayons.map(\.rayon).proches(region: region, langue: langue).map(\.id))
             let pays = r.rayons.filter { siens.contains($0.id) } + r.rayons.filter { !siens.contains($0.id) }
             let categories = pays.flatMap(\.categories)

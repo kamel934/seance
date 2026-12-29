@@ -6,6 +6,8 @@ nonisolated enum LigneAnnuaire: Identifiable, Equatable {
     case region(Region)
     case pays(PaysVu)
     case categorie(CategorieVue)
+    /// Plusieurs catégories côte à côte, en mosaïque.
+    case rangee([CategorieVue])
     case trouvees(Int)
 
     /// Le bloc du haut.
@@ -15,6 +17,7 @@ nonisolated enum LigneAnnuaire: Identifiable, Equatable {
         case let .region(r): "r/\(r.id)"
         case let .pays(p): "p/\(p.bloc)/\(p.rayon.id)"
         case let .categorie(k): "c/\(k.bloc)/\(k.categorie.id)"
+        case let .rangee(l): "m/\(l[0].bloc)/\(l[0].categorie.id)"
         case .trouvees: "trouvees"
         }
     }
@@ -23,6 +26,7 @@ nonisolated enum LigneAnnuaire: Identifiable, Equatable {
         case let (.region(x), .region(y)): x.id == y.id && x.rayons.count == y.rayons.count
         case let (.pays(x), .pays(y)): x == y
         case let (.categorie(x), .categorie(y)): x == y
+        case let (.rangee(x), .rangee(y)): x == y
         case let (.trouvees(x), .trouvees(y)): x == y
         default: false
         }
@@ -64,34 +68,42 @@ struct Annuaire: View {
     @State private var saisie = ""
     @FocusState private var cherche: Bool
 
+    private var mosaique: Bool { modele.prefs.presentation(genre) == .mosaique }
+
     var body: some View {
         let regions = modele.etalage.regions(genre), maison = modele.maisons[genre], autres = regions.sauf(maison)
         ZStack {
             if regions.isEmpty { vide } else {
-                GrandeListe(
-                    tranches: [Tranche(id: cherchee.isEmpty ? "tout" : "resultats", lignes: cherchee.isEmpty ? tout(autres, maison) : resultats(regions, maison))],
-                    defilement: defilement, tete: (AnyView(tete), agrandi(130)),
-                    hauteur: { l in
-                        switch l {
-                        case .region: agrandi(66)
-                        case .pays: agrandi(78)
-                        case let .categorie(k): agrandi(70) + (k.derniere ? 16 : 0)
-                        case .trouvees: agrandi(44)
-                        }
-                    },
-                    hauteurTitre: { $0.id == "tout" && !autres.isEmpty ? 58 : 0 },
-                    repere: { l in
-                        switch l {
-                        case let .region(r): r.id
-                        case let .pays(p): p.bloc
-                        case let .categorie(k): k.bloc
-                        case .trouvees: ""
-                        }
-                    },
-                    cellule: { l in ligne(l).environment(modele).environment(navigation) },
-                    titre: { _ in Prefixes(regions: autres, maison: maison, defilement: defilement) })
-                    .ignoresSafeArea()
-                    .overlay(alignment: .top) { CacheHeure() }
+                Mesuree { largeur in
+                    // Le bloc et ses marges : 26 de chaque côté.
+                    let cote = maille(largeur - 52, 3, 10)
+                    GrandeListe(
+                        tranches: [Tranche(id: cherchee.isEmpty ? "tout" : "resultats", lignes: cherchee.isEmpty ? tout(autres, maison) : resultats(regions, maison))],
+                        defilement: defilement, largeur: largeur, tete: (AnyView(tete), agrandi(60)),
+                        hauteur: { l in
+                            switch l {
+                            case .region: agrandi(46)
+                            case .pays: agrandi(48)
+                            case let .categorie(k): agrandi(k.avecPays ? 54 : 46) + (k.derniere ? 12 : 0)
+                            case let .rangee(l): CaseCategorie.hauteur(cote) + 12 + (l[l.count - 1].derniere ? 10 : 0)
+                            case .trouvees: agrandi(38)
+                            }
+                        },
+                        hauteurTitre: { $0.id == "tout" && !autres.isEmpty ? agrandi(48) : 0 },
+                        repere: { l in
+                            switch l {
+                            case let .region(r): r.id
+                            case let .pays(p): p.bloc
+                            case let .categorie(k): k.bloc
+                            case let .rangee(l): l[0].bloc
+                            case .trouvees: ""
+                            }
+                        },
+                        cellule: { l in ligne(l, cote).environment(modele).environment(navigation) },
+                        titre: { _ in Prefixes(regions: autres, maison: maison, defilement: defilement) })
+                }
+                .ignoresSafeArea()
+                .overlay(alignment: .top) { CacheHeure() }
             }
         }
         .background(Teinte.fond)
@@ -119,7 +131,8 @@ struct Annuaire: View {
         let pays = LigneAnnuaire.pays(PaysVu(genre: genre, rayon: r, bloc: bloc, ouvert: ouvert, images: modele.etalage.images(genre, rayon: r.id), seul: seul))
         if !ouvert { return [pays] }
         let l = modele.rangees(r)
-        return [pays] + l.enumerated().map { i, k in .categorie(vue(k, bloc, derniere: i == l.count - 1)) }
+        let vues = l.enumerated().map { i, k in vue(k, bloc, derniere: i == l.count - 1) }
+        return [pays] + (mosaique ? vues.paquets(3).map { .rangee($0) } : vues.map { .categorie($0) })
     }
 
     private func vue(_ k: Categorie, _ bloc: String, derniere: Bool = false, avecPays: Bool = false) -> CategorieVue {
@@ -133,21 +146,28 @@ struct Annuaire: View {
         return [.trouvees(l.count)] + l.map { .categorie(vue($0, "resultats", avecPays: true)) }
     }
 
-    @ViewBuilder private func ligne(_ l: LigneAnnuaire) -> some View {
+    @ViewBuilder private func ligne(_ l: LigneAnnuaire, _ cote: CGFloat) -> some View {
         switch l {
         case let .region(r):
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(r.nom).font(.velvo(28, .gras))
-                Text("\(r.rayons.count)").font(.velvo(20, .moyen)).foregroundStyle(Teinte.secondaire)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(r.nom).font(.velvo(21, .gras))
+                Text("\(r.rayons.count) pays").font(.velvo(14)).foregroundStyle(Teinte.secondaire)
                 Spacer()
             }
-            .padding(.horizontal, marge).padding(.bottom, 8).frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.horizontal, marge).padding(.bottom, 5).frame(maxHeight: .infinity, alignment: .bottom)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
         case let .pays(p): LignePays(p: p) { basculer(p) }
         case let .categorie(k): LigneCategorie(k: k, genre: genre)
+        case let .rangee(l):
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(l, id: \.categorie.id) { CaseCategorie(k: $0, genre: genre, largeur: cote) }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 26).frame(maxHeight: .infinity, alignment: .top)
+            .background { FondBloc(fin: l[l.count - 1].derniere) }
         case let .trouvees(n):
             Text(n == 0 ? "Aucune catégorie à ce nom" : n == 1 ? "1 catégorie trouvée" : n == 200 ? "Plus de 200 catégories trouvées" : "\(n) catégories trouvées")
-                .font(.velvo(16)).foregroundStyle(Teinte.secondaire).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, marge)
+                .font(.velvo(15)).foregroundStyle(Teinte.secondaire).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, marge)
         }
     }
 
@@ -159,34 +179,41 @@ struct Annuaire: View {
 
     // MARK: Haut de la page
 
+    /// Une seule rangée : la barre du bas dit déjà où l’on est.
     private var tete: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Text(genre.nom).font(.velvo(36, .gras)).tracking(-0.8).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if modele.genresAChoisir.contains(genre) {
-                    BoutonRond(icone: "line.3.horizontal.decrease", nom: "Choisir les groupes", actif: !modele.gardes(genre).isEmpty) { navigation.aller(.groupes(genre)) }
-                }
-                BoutonRond(icone: "heart", nom: genre == .direct ? "Mes chaînes" : "Ma liste") { navigation.aller(genre == .direct ? .favoris : .maListe) }
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium)).foregroundStyle(Teinte.secondaire)
-                TextField("Chercher un pays, une catégorie", text: $saisie, prompt: Text("Chercher un pays, une catégorie").foregroundStyle(Teinte.secondaire))
-                    .font(.velvo(18, .moyen)).focused($cherche).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+        HStack(spacing: 10) {
+            HStack(spacing: 9) {
+                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Teinte.secondaire)
+                TextField("Chercher un pays, une catégorie", text: $saisie, prompt: Text("Pays, catégorie").foregroundStyle(Teinte.secondaire))
+                    .font(.velvo(17, .moyen)).focused($cherche).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
                 if !saisie.isEmpty {
                     Button("Effacer", systemImage: "xmark.circle.fill") { saisie = "" }.labelStyle(.iconOnly).foregroundStyle(Teinte.secondaire).frame(width: 40, height: 44)
                 }
             }
-            .padding(.leading, 16).padding(.trailing, saisie.isEmpty ? 16 : 4).frame(height: 50).background(Teinte.surface, in: .capsule)
+            .padding(.leading, 14).padding(.trailing, saisie.isEmpty ? 14 : 2).frame(height: agrandi(44)).background(Teinte.surface, in: .capsule)
             .contentShape(.capsule).onTapGesture { cherche = true }
+            MenuAffichage(genre: genre)
+            BoutonRond(icone: "heart", nom: genre == .direct ? "Mes chaînes" : "Ma liste") { navigation.aller(genre == .direct ? .favoris : .maListe) }
         }
         .padding(.horizontal, marge).frame(maxHeight: .infinity, alignment: .center)
         .environment(modele).environment(navigation)
     }
 
-    @ViewBuilder private var vide: some View {
+    private var vide: some View {
         VStack(spacing: 0) {
-            tete.frame(height: 130)
+            tete.frame(height: agrandi(60))
+            RienEncore(genre: genre)
+        }
+    }
+}
+
+/// Un onglet qui n’a rien à montrer : la liste arrive, le serveur ne répond pas, ou la source n’en a pas.
+struct RienEncore: View {
+    let genre: Genre
+    @Environment(Modele.self) private var modele
+
+    var body: some View {
+        VStack(spacing: 0) {
             Spacer()
             if modele.chargement {
                 VStack(spacing: 16) {
@@ -247,12 +274,12 @@ private struct Prefixes: View {
             if let maison { pastille(maison.nom, chezSoi: true, LigneAnnuaire.maison, actif) { defilement.enHaut() }.padding(.leading, marge) }
             ScrollViewReader { lecteur in
                 ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         ForEach(regions) { r in
                             pastille(r.nom, r.id, actif) { defilement.aller(ligne: r.rayons.count > 1 ? "r/\(r.id)" : "p/\(r.id)/\(r.rayons[0].id)") }
                         }
                     }
-                    .padding(.leading, maison == nil ? marge : 8).padding(.trailing, marge)
+                    .padding(.leading, maison == nil ? marge : 7).padding(.trailing, marge)
                 }
                 .scrollIndicators(.hidden)
                 .mask { HStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: maison != nil && dessous ? 28 : 0); Color.black } }
@@ -269,12 +296,14 @@ private struct Prefixes: View {
 
     private func pastille(_ nom: String, chezSoi: Bool = false, _ id: String, _ actif: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                if chezSoi { Punaise().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 15) }
-                Text(nom).font(.velvo(17, .demi)).lineLimit(1)
+            HStack(spacing: 5) {
+                if chezSoi { Punaise().stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)).frame(width: 10, height: 13) }
+                Text(nom).font(.velvo(15, .demi)).lineLimit(1)
             }
-            .fixedSize().foregroundStyle(id == actif ? Teinte.encre : .white).padding(.horizontal, 16).frame(height: 40)
-            .background(id == actif ? .white : Teinte.surface, in: .capsule).contentShape(.capsule)
+            .fixedSize().foregroundStyle(id == actif ? Teinte.encre : .white).padding(.horizontal, 13).frame(height: agrandi(32))
+            .background(id == actif ? .white : Teinte.surface, in: .capsule)
+            // Le doigt a droit à toute la hauteur de la barre.
+            .frame(maxHeight: .infinity)
         }
         .buttonStyle(Appui()).id(id).accessibilityAddTraits(id == actif ? .isSelected : [])
     }
@@ -287,36 +316,59 @@ private struct LignePays: View {
     @Environment(Modele.self) private var modele
     @State private var perdues: Set<String> = []
     private var grand: Bool { p.maison || p.ouvert }
+    private var prefixe: String? { p.rayon.rayon.nom.isEmpty ? nil : p.rayon.rayon.prefixe }
 
     var body: some View {
         Button(action: basculer) {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        if p.maison, !p.rayon.rayon.nom.isEmpty, let x = p.rayon.rayon.prefixe { Text(x).font(.velvo(25, .gras)).foregroundStyle(.white.opacity(0.5)) }
-                        Text(p.rayon.nom).font(.velvo(grand ? 25 : 20, grand ? .gras : .demi)).contentTransition(.interpolate).lineLimit(1).minimumScaleFactor(0.75)
-                    }
-                    Text(p.rayon.categories.count > 1 ? "\(p.rayon.categories.count) catégories" : p.genre.compter(p.rayon.rayon.nombre)).font(.velvo(15)).foregroundStyle(Teinte.secondaire)
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    if p.maison, let prefixe { Text(prefixe).font(.velvo(19, .gras)).foregroundStyle(.white.opacity(0.5)) }
+                    Text(p.rayon.nom).font(.velvo(grand ? 19 : 17, grand ? .gras : .demi)).contentTransition(.interpolate).minimumScaleFactor(0.75)
+                    Text(Temps.nombre(p.rayon.rayon.nombre)).font(.velvo(14)).foregroundStyle(Teinte.secondaire).fixedSize()
                 }
+                .lineLimit(1)
                 Spacer(minLength: 6)
                 if !p.ouvert { images.transition(.opacity) }
-                if !p.seul { Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Teinte.secondaire).rotationEffect(.degrees(p.ouvert ? 180 : 0)).frame(width: 18) }
+                if !p.seul { Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Teinte.secondaire).rotationEffect(.degrees(p.ouvert ? 180 : 0)).frame(width: 16) }
             }
-            .padding(.horizontal, p.ouvert ? 28 : marge).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
+            .padding(.horizontal, p.ouvert ? 26 : marge).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
         }
         .buttonStyle(.plain).allowsHitTesting(!p.seul)
-        .background { UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous).fill(Teinte.bloc).padding(.horizontal, 12).padding(.top, 4).opacity(p.ouvert ? 1 : 0) }
+        .background { UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous).fill(Teinte.bloc).padding(.horizontal, 12).padding(.top, 2).opacity(p.ouvert ? 1 : 0) }
         .animation(.snappy(duration: 0.28), value: p.ouvert)
+        .accessibilityLabel([p.maison ? prefixe : nil, "\(p.rayon.nom), \(p.genre.compter(p.rayon.rayon.nombre))"].compactMap { $0 }.joined(separator: " "))
         .contextMenu { if !p.maison { Button("Toujours ouvrir en premier", systemImage: "mappin.and.ellipse") { modele.habiter(p.genre, p.rayon) } } }
         .accessibilityHint(p.ouvert ? "Replie ses catégories" : "Déplie ses catégories")
     }
 
     @ViewBuilder private var images: some View {
         if p.genre == .direct {
-            HStack(spacing: 5) {
-                ForEach(p.images.filter { !perdues.contains($0) && !Images.partage.absente($0) }.prefix(3), id: \.self) { u in TuileLogo(adresse: u, nom: "", largeur: 54, hauteur: 42, rayon: 11) { perdues.insert(u) } }
+            HStack(spacing: 4) {
+                ForEach(p.images.filter { !perdues.contains($0) && !Images.partage.absente($0) }.prefix(3), id: \.self) { u in TuileLogo(adresse: u, nom: "", largeur: 42, hauteur: 28, rayon: 7) { perdues.insert(u) } }
             }
-        } else { ImageCategorie(genre: p.genre, images: p.images, nom: "", largeur: 100, hauteur: 48, rayon: 12) }
+        } else { ImageCategorie(genre: p.genre, images: p.images, nom: "", largeur: 78, hauteur: 36, rayon: 8) }
+    }
+}
+
+/// Le fond du pays ouvert, arrondi sous sa dernière ligne.
+private struct FondBloc: View {
+    let fin: Bool
+    var body: some View {
+        UnevenRoundedRectangle(bottomLeadingRadius: fin ? 20 : 0, bottomTrailingRadius: fin ? 20 : 0, style: .continuous).fill(Teinte.bloc).padding(.horizontal, 12).padding(.bottom, fin ? 6 : 0)
+    }
+}
+
+/// Ce que l’on peut faire d’une catégorie sans l’ouvrir.
+struct MenuCategorie: View {
+    let k: Categorie
+    @Environment(Modele.self) private var modele
+    var body: some View {
+        let epinglee = modele.prefs.epinglees.contains(k.id)
+        Button(epinglee ? "Ne plus épingler" : "Épingler en haut", systemImage: epinglee ? "pin.slash" : "pin") { modele.prefs.epingler(k.id) }
+        Button("Masquer", systemImage: "eye.slash") {
+            withAnimation(.snappy) { modele.prefs.masquer(k.id) }
+            modele.refaire()
+        }
     }
 }
 
@@ -328,36 +380,56 @@ struct LigneCategorie: View {
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
+        let titre = k.categorie.titre, nombre = genre.compter(k.categorie.nombre)
         HStack(spacing: 0) {
             Button { navigation.aller(.categorie(genre, k.categorie.id)) } label: {
-                HStack(spacing: 14) {
-                    ImageCategorie(genre: genre, images: k.images, nom: k.categorie.court, largeur: genre == .direct ? 88 : 112, hauteur: 54)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(k.categorie.court.isEmpty ? k.categorie.nom : k.categorie.court).font(.velvo(18, .demi)).lineLimit(1).minimumScaleFactor(0.8)
-                        Text(detail).font(.velvo(15)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                HStack(spacing: 12) {
+                    ImageCategorie(genre: genre, images: k.images, nom: titre, largeur: genre == .direct ? 52 : 72, hauteur: 34, rayon: 8)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(titre).font(.velvo(16, .demi)).lineLimit(1).minimumScaleFactor(0.8)
+                        if !ou.isEmpty { Text(ou).font(.velvo(13)).foregroundStyle(Teinte.secondaire).lineLimit(1) }
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 6)
+                    Text(Temps.nombre(k.categorie.nombre)).font(.velvo(14)).monospacedDigit().foregroundStyle(Teinte.secondaire).fixedSize()
                 }
                 .frame(maxHeight: .infinity).contentShape(.rect)
             }
-            .buttonStyle(Appui())
-            Marque(symbole: "pin", la: k.epinglee, nom: k.epinglee ? "Ne plus épingler" : "Épingler en haut", teinte: .white, taille: 17) { modele.prefs.epingler(k.categorie.id) }
+            .buttonStyle(Appui()).accessibilityLabel([titre, ou, nombre].filter { !$0.isEmpty }.joined(separator: ", "))
+            Marque(symbole: "pin", la: k.epinglee, nom: k.epinglee ? "Ne plus épingler" : "Épingler en haut", teinte: .white, taille: 14) { modele.prefs.epingler(k.categorie.id) }
         }
-        .padding(.leading, 26).padding(.trailing, 16).padding(.bottom, k.derniere ? 16 : 0)
-        .background { if !k.avecPays { UnevenRoundedRectangle(bottomLeadingRadius: k.derniere ? 26 : 0, bottomTrailingRadius: k.derniere ? 26 : 0, style: .continuous).fill(Teinte.bloc).padding(.horizontal, 12).padding(.bottom, k.derniere ? 8 : 0) } }
-        .contextMenu {
-            Button(k.epinglee ? "Ne plus épingler" : "Épingler en haut", systemImage: k.epinglee ? "pin.slash" : "pin") { modele.prefs.epingler(k.categorie.id) }
-            Button("Masquer", systemImage: "eye.slash") {
-                withAnimation(.snappy) { modele.prefs.masquer(k.categorie.id) }
-                modele.refaire()
-            }
-        }
+        .padding(.leading, 26).padding(.trailing, 14).padding(.bottom, k.derniere ? 12 : 0)
+        .background { if !k.avecPays { FondBloc(fin: k.derniere) } }
+        .contextMenu { MenuCategorie(k: k.categorie) }
     }
 
-    private var detail: String {
-        let n = genre.compter(k.categorie.nombre)
-        guard k.avecPays else { return n }
-        let ou = [k.categorie.prefixe, k.categorie.nomRayon.isEmpty ? nil : k.categorie.nomRayon].compactMap { $0 }.joined(separator: " ")
-        return ou.isEmpty ? n : "\(ou), \(n)"
+    /// Dans les résultats, on rappelle le pays : « EU France ».
+    private var ou: String {
+        guard k.avecPays else { return "" }
+        return [k.categorie.prefixe, k.categorie.nomRayon.isEmpty ? nil : k.categorie.nomRayon].compactMap { $0 }.joined(separator: " ")
+    }
+}
+
+/// Une catégorie en mosaïque : son image, et son nom dessous.
+private struct CaseCategorie: View {
+    let k: CategorieVue
+    let genre: Genre
+    let largeur: CGFloat
+    @Environment(Navigation.self) private var navigation
+
+    private static func image(_ largeur: CGFloat) -> CGFloat { (largeur * 0.5).rounded() }
+    static func hauteur(_ largeur: CGFloat) -> CGFloat { image(largeur) + 5 + agrandi(18) }
+
+    var body: some View {
+        Button { navigation.aller(.categorie(genre, k.categorie.id)) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                ImageCategorie(genre: genre, images: k.images, nom: k.categorie.titre, largeur: largeur, hauteur: Self.image(largeur), rayon: 11)
+                    .overlay(alignment: .topTrailing) {
+                        if k.epinglee { Image(systemName: "pin.fill").font(.system(size: 10, weight: .bold)).frame(width: 20, height: 20).background(.black.opacity(0.5), in: .circle).padding(4) }
+                    }
+                Text(k.categorie.titre).font(.velvo(14, .demi)).lineLimit(1).minimumScaleFactor(0.85).frame(width: largeur, alignment: .leading)
+            }
+        }
+        .buttonStyle(Appui()).accessibilityLabel("\(k.categorie.titre), \(genre.compter(k.categorie.nombre))")
+        .contextMenu { MenuCategorie(k: k.categorie) }
     }
 }

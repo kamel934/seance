@@ -110,5 +110,5 @@ private func rangSimple(_ saisie: String, _ cle: String) -> Int? {
     mesurer("étalage", sous: .seconds(5)) { _ = Etalage(c) }
     mesurer("liste des préfixes", sous: .milliseconds(500)) { #expect(c.prefixes(.films, region: "FR", langue: "fr").count == 1) }
     let masquees = Set(c.categories.dropFirst(100).map(\.id))
-    mesurer("tri de ce que l’on garde", sous: .milliseconds(500)) { #expect(c.filtre(masquees: masquees, adultes: false).films.count < c.films.count) }
+    mesurer("tri de ce que l’on garde", sous: .milliseconds(500)) { #expect(c.filtre(masquees: masquees).films.count < c.films.count) }
 }

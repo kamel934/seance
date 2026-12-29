@@ -19,7 +19,7 @@ struct PageTout: View {
             if pret, l.isEmpty { Rien(icone: "film", titre: "Cette catégorie est vide", detail: "Ton fournisseur l’a peut-être renommée.").frame(maxHeight: .infinity) } else { GrilleOeuvres(l: l) }
         }
         .background(Teinte.fond)
-        .navigationTitle(k.map { $0.court.isEmpty ? $0.nom : $0.court } ?? "").navigationSubtitle(k.map { genre.compter($0.nombre) } ?? "").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(k?.titre ?? "").navigationSubtitle(k.map { genre.compter($0.nombre) } ?? "").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("Ranger", systemImage: "arrow.up.arrow.down") { Picker("Ranger", selection: $prefs.tri) { ForEach(Tri.allCases, id: \.self) { Text($0.nom).tag($0) } } }
@@ -59,7 +59,7 @@ struct MesChaines: View {
             if l.isEmpty { Rien(icone: "heart", titre: "Aucune chaîne favorite", detail: "Touche le cœur d’une chaîne pour la retrouver ici.").frame(maxHeight: .infinity) } else {
                 List {
                     ForEach(l) { c in
-                        LigneChaine(c: c) { modele.lecture.chaine(c, dans: .favoris) }.frame(height: agrandi(80))
+                        LigneChaine(c: c) { modele.lecture.chaine(c, dans: .favoris) }.frame(height: agrandi(52))
                             .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     }
                     .onMove { de, a in
@@ -96,9 +96,9 @@ struct PageChaine: View {
         let favorite = modele.prefs.chainesFavorites.contains(c.id)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                VStack(spacing: 16) {
-                    TuileLogo(adresse: c.logo, nom: c.nom, largeur: 200, hauteur: 118, rayon: 20)
-                    Text(c.nom).font(.velvo(28, .gras)).tracking(-0.6).multilineTextAlignment(.center)
+                VStack(spacing: 14) {
+                    TuileLogo(adresse: c.logo, nom: c.nom, largeur: 150, hauteur: 88, rayon: 16)
+                    Text(c.nom).font(.velvo(24, .gras)).tracking(-0.5).multilineTextAlignment(.center)
                     Button { modele.lecture.chaine(c, dans: .toutes) } label: { Label("Regarder", systemImage: "play.fill") }.buttonStyle(BoutonPlein())
                     if (c.rejeu ?? 0) > 0 { Picker("Programmes", selection: $revoir) { Text("À venir").tag(false); Text("À revoir").tag(true) }.pickerStyle(.segmented) }
                 }
@@ -213,11 +213,11 @@ struct LigneDiffuse: View {
         let prevu = modele.rappels.prevu(d), bientot = d.programme.debut > modele.maintenant
         HStack(spacing: 0) {
             Button { modele.lecture.chaine(d.chaine, dans: .toutes) } label: {
-                HStack(spacing: 14) {
-                    VignetteProgramme(d: d, largeur: 120, hauteur: 70)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(d.programme.titre).font(.velvo(17, .demi)).lineLimit(2).multilineTextAlignment(.leading)
-                        Text("\(bientot ? Temps.heure(d.programme.debut) : "En ce moment"), \(d.chaine.nom)").font(.velvo(15)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                HStack(spacing: 12) {
+                    VignetteProgramme(d: d, largeur: 92, hauteur: 54)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(d.programme.titre).font(.velvo(16, .demi)).lineLimit(2).multilineTextAlignment(.leading)
+                        Text("\(bientot ? Temps.heure(d.programme.debut) : "En ce moment"), \(d.chaine.nom)").font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -225,10 +225,10 @@ struct LigneDiffuse: View {
             }
             .buttonStyle(Appui())
             if bientot {
-                Marque(symbole: "bell", la: prevu, nom: prevu ? "Ne plus me rappeler" : "Me rappeler", teinte: .white, taille: 18) { modele.rappels.basculer(d) }.frame(height: 60)
+                Marque(symbole: "bell", la: prevu, nom: prevu ? "Ne plus me rappeler" : "Me rappeler", teinte: .white, taille: 17) { modele.rappels.basculer(d) }.frame(height: 54)
             }
         }
-        .padding(.leading, marge).padding(.trailing, 8).padding(.vertical, 8)
+        .padding(.leading, marge).padding(.trailing, 8).padding(.vertical, 5)
     }
 }
 
@@ -242,9 +242,9 @@ struct CarteTelechargement: View {
     var body: some View {
         Button { if t.etat == .fini, let m = modele.telechargements.media(t.cle) { modele.lecture.lancer(m) } else { navigation.aller(.telechargements) } } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Affiche(adresse: t.affiche, titre: t.repere.titre, largeur: 124)
-                    .overlay { if t.etat != .fini { Color.black.opacity(0.55); Text(t.etat == .cours ? "\(Int(t.progression * 100)) %" : t.etat == .echec ? "Arrêté" : t.etat == .pause ? "En pause" : "En attente").font(.velvo(17, .demi)).monospacedDigit() } }
-                    .clipShape(.rect(cornerRadius: 12))
+                Affiche(adresse: t.affiche, titre: t.repere.titre, largeur: 108, rayon: 11)
+                    .overlay { if t.etat != .fini { Color.black.opacity(0.55); Text(t.etat == .cours ? "\(Int(t.progression * 100)) %" : t.etat == .echec ? "Arrêté" : t.etat == .pause ? "En pause" : "En attente").font(.velvo(16, .demi)).monospacedDigit() } }
+                    .clipShape(.rect(cornerRadius: 11))
                 if let s = t.repere.saison, let n = t.repere.numero { Text("S\(s) É\(n)").font(.velvo(14)).foregroundStyle(Teinte.secondaire) }
             }
         }

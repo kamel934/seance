@@ -8,18 +8,18 @@ struct Rangee<C: View>: View {
     @ViewBuilder let contenu: () -> C
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             if let voir {
                 Button(action: voir) {
-                    HStack(spacing: 7) {
-                        Text(titre).font(.velvo(22, .gras)).tracking(-0.3)
-                        Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(Teinte.secondaire)
+                    HStack(spacing: 6) {
+                        Text(titre).font(.velvo(20, .gras)).tracking(-0.3)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Teinte.secondaire)
                     }
-                    .frame(minHeight: 32).contentShape(.rect)
+                    .frame(minHeight: 30).contentShape(.rect)
                 }
                 .buttonStyle(.plain).padding(.horizontal, marge)
-            } else { Text(titre).font(.velvo(22, .gras)).tracking(-0.3).padding(.horizontal, marge).accessibilityAddTraits(.isHeader) }
-            ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 12) { contenu() }.padding(.horizontal, marge) }
+            } else { Text(titre).font(.velvo(20, .gras)).tracking(-0.3).padding(.horizontal, marge).accessibilityAddTraits(.isHeader) }
+            ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 10) { contenu() }.padding(.horizontal, marge) }
                 .scrollIndicators(.hidden).scrollClipDisabled()
         }
     }
@@ -39,14 +39,14 @@ struct MenuOeuvre: View {
 /// Une affiche qui mène à sa fiche.
 struct CarteAffiche: View {
     let u: Une
-    var largeur: CGFloat = 124
+    var largeur: CGFloat = 108
     var mention: String?
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
         Button { navigation.aller(.oeuvre(u.genre, u.oeuvre.id)) } label: {
-            Affiche(adresse: u.oeuvre.affiche, titre: u.oeuvre.titre, largeur: largeur)
-                .overlay(alignment: .bottomLeading) { if let mention { Etiquette(texte: mention, pleine: true).padding(7) } }
+            Affiche(adresse: u.oeuvre.affiche, titre: u.oeuvre.titre, largeur: largeur, rayon: largeur < 100 ? 9 : 11, taille: largeur < 100 ? .vignette : .affiche)
+                .overlay(alignment: .bottomLeading) { if let mention { Etiquette(texte: mention, pleine: true).padding(6) } }
         }
         .buttonStyle(Appui()).accessibilityLabel([u.oeuvre.titre, mention].compactMap { $0 }.joined(separator: ", ")).contextMenu { MenuOeuvre(u: u) }
     }
@@ -60,14 +60,14 @@ struct CaseOeuvre: View {
 
     var body: some View {
         Button { navigation.aller(.oeuvre(u.genre, u.oeuvre.id)) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Affiche(adresse: u.oeuvre.affiche, titre: u.oeuvre.titre, largeur: largeur)
-                Text(u.oeuvre.titre).font(.velvo(15, .moyen)).lineLimit(1)
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Affiche(adresse: u.oeuvre.affiche, titre: u.oeuvre.titre, largeur: largeur, rayon: 9, taille: .vignette)
+                Text(u.oeuvre.titre).font(.velvo(14, .moyen)).lineLimit(1)
+                HStack(spacing: 7) {
                     if let a = u.oeuvre.annee { Text(String(a)) }
                     if let n = u.oeuvre.note, n > 0 { Note(n: n) }
                 }
-                .font(.velvo(14)).foregroundStyle(Teinte.secondaire).fixedSize().frame(minHeight: 18, alignment: .leading)
+                .font(.velvo(13)).foregroundStyle(Teinte.secondaire).fixedSize().frame(minHeight: 16, alignment: .leading)
             }
             .frame(width: largeur, alignment: .leading)
         }
@@ -75,14 +75,14 @@ struct CaseOeuvre: View {
     }
 }
 
-/// Une grille d’affiches sur trois colonnes.
+/// Une grille d’affiches sur quatre colonnes ; trois sur un petit iPhone.
 struct GrilleOeuvres: View {
     let l: [Une]
     var body: some View {
         GeometryReader { g in
-            let largeur = ((g.size.width - 2 * marge - 24) / 3).rounded(.down)
+            let n = g.size.width < 390 ? 3 : 4, largeur = maille(g.size.width - 2 * marge, n, 10)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(largeur), spacing: 12, alignment: .top), count: 3), spacing: 20) { ForEach(l) { CaseOeuvre(u: $0, largeur: largeur) } }
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(largeur), spacing: 10, alignment: .top), count: n), spacing: 16) { ForEach(l) { CaseOeuvre(u: $0, largeur: largeur) } }
                     .padding(.vertical, 12).frame(maxWidth: .infinity)
             }
         }
@@ -100,17 +100,17 @@ struct CarteReprise: View {
     var body: some View {
         let r = a.repere
         Button { Task { await modele.lecture.reprendre(r) } } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Fond(adresse: r.image, taille: .affiche, cote: 300).background(Teinte.de(r.titre)).frame(width: 256, height: 144)
-                    .overlay { Image(systemName: "play.fill").font(.system(size: 20)).frame(width: 48, height: 48).background(.black.opacity(0.45), in: .circle) }
-                    .overlay(alignment: .bottom) { if a.position > 0 { BarreAvancee(part: a.progression).padding(10) } }
-                    .clipShape(.rect(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 7) {
+                Fond(adresse: r.image, taille: .affiche, cote: 260).background(Teinte.de(r.titre)).frame(width: 208, height: 117)
+                    .overlay { Image(systemName: "play.fill").font(.system(size: 17)).frame(width: 42, height: 42).background(.black.opacity(0.45), in: .circle) }
+                    .overlay(alignment: .bottom) { if a.position > 0 { BarreAvancee(part: a.progression).padding(9) } }
+                    .clipShape(.rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(r.titre).font(.velvo(16, .demi)).lineLimit(1)
-                    Text(detail).font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                    Text(r.titre).font(.velvo(15, .demi)).lineLimit(1)
+                    Text(detail).font(.velvo(13)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                 }
             }
-            .frame(width: 256, alignment: .leading)
+            .frame(width: 208, alignment: .leading)
         }
         .buttonStyle(Appui()).accessibilityLabel("\(r.titre), \(detail)")
         .contextMenu {
@@ -136,15 +136,15 @@ struct CarteChaine: View {
     var body: some View {
         let p = modele.guide.enCours(c)
         Button { modele.lecture.chaine(c, dans: groupe) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                TuileLogo(adresse: c.logo, nom: c.nom, largeur: 192, hauteur: 108, rayon: 14)
-                    .overlay(alignment: .bottom) { if let p { BarreAvancee(part: modele.maintenant.timeIntervalSince(p.debut) / max(1, p.duree), couleur: Teinte.rouge).padding(10) } }
+            VStack(alignment: .leading, spacing: 6) {
+                TuileLogo(adresse: c.logo, nom: c.nom, largeur: 144, hauteur: 82, rayon: 12)
+                    .overlay(alignment: .bottom) { if let p { BarreAvancee(part: modele.maintenant.timeIntervalSince(p.debut) / max(1, p.duree), couleur: Teinte.rouge).padding(8) } }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(p?.titre ?? c.nom).font(.velvo(16, .demi)).lineLimit(1)
-                    Text(p.map { "\(c.nom), jusqu’à \(Temps.heure($0.fin))" } ?? "En direct").font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                    Text(p?.titre ?? c.nom).font(.velvo(15, .demi)).lineLimit(1)
+                    Text(p.map { "\(c.nom), jusqu’à \(Temps.heure($0.fin))" } ?? "En direct").font(.velvo(13)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                 }
             }
-            .frame(width: 192, alignment: .leading)
+            .frame(width: 144, alignment: .leading)
         }
         .buttonStyle(Appui())
         .contextMenu {
@@ -163,14 +163,14 @@ struct CarteSoir: View {
 
     var body: some View {
         Button { modele.lecture.chaine(d.chaine, dans: .toutes) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                VignetteProgramme(d: d, largeur: 192, hauteur: 108)
+            VStack(alignment: .leading, spacing: 6) {
+                VignetteProgramme(d: d, largeur: 144, hauteur: 82)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(d.programme.titre).font(.velvo(16, .demi)).lineLimit(1)
-                    Text("\(d.programme.debut <= modele.maintenant ? "En ce moment" : Temps.heure(d.programme.debut)), \(d.chaine.nom)").font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                    Text(d.programme.titre).font(.velvo(15, .demi)).lineLimit(1)
+                    Text("\(d.programme.debut <= modele.maintenant ? "En ce moment" : Temps.heure(d.programme.debut)), \(d.chaine.nom)").font(.velvo(13)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                 }
             }
-            .frame(width: 192, alignment: .leading)
+            .frame(width: 144, alignment: .leading)
         }
         .buttonStyle(Appui()).contextMenu { BoutonRappel(d: d) }
     }
@@ -185,9 +185,9 @@ struct VignetteProgramme: View {
     var body: some View {
         if let a = modele.etalage.affiche(titre: d.programme.titre) {
             Fond(adresse: a, taille: .affiche, cote: largeur * 1.5).background(Teinte.de(d.programme.titre)).frame(width: largeur, height: hauteur)
-                .overlay(alignment: .topLeading) { TuileLogo(adresse: d.chaine.logo, nom: d.chaine.nom, largeur: largeur * 0.27, hauteur: hauteur * 0.3, rayon: 7).padding(8) }
-                .clipShape(.rect(cornerRadius: 14)).accessibilityHidden(true)
-        } else { TuileLogo(adresse: d.chaine.logo, nom: d.chaine.nom, largeur: largeur, hauteur: hauteur, rayon: 14) }
+                .overlay(alignment: .topLeading) { TuileLogo(adresse: d.chaine.logo, nom: d.chaine.nom, largeur: largeur * 0.3, hauteur: hauteur * 0.33, rayon: 6).padding(6) }
+                .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+        } else { TuileLogo(adresse: d.chaine.logo, nom: d.chaine.nom, largeur: largeur, hauteur: hauteur, rayon: 12) }
     }
 }
 
@@ -209,15 +209,15 @@ struct CarteCategorie: View {
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        Button { navigation.ouvrir(k) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                ImageCategorie(genre: k.genre, images: modele.etalage.images(k.id), nom: k.court, largeur: 156, hauteur: 96, rayon: 14)
+        Button { navigation.ouvrir(k, en: modele.prefs.presentation(k.genre)) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ImageCategorie(genre: k.genre, images: modele.etalage.images(k.id), nom: k.titre, largeur: 124, hauteur: 68, rayon: 11)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(k.court.isEmpty ? k.nom : k.court).font(.velvo(16, .demi)).lineLimit(1)
-                    Text([k.nomRayon.isEmpty ? k.prefixe : k.nomRayon, k.genre.compter(k.nombre)].compactMap { $0 }.joined(separator: ", ")).font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                    Text(k.titre).font(.velvo(15, .demi)).lineLimit(1)
+                    Text([k.nomRayon.isEmpty ? k.prefixe : k.nomRayon, k.genre.compter(k.nombre)].compactMap { $0 }.joined(separator: ", ")).font(.velvo(13)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                 }
             }
-            .frame(width: 156, alignment: .leading)
+            .frame(width: 124, alignment: .leading)
         }
         .buttonStyle(Appui())
     }

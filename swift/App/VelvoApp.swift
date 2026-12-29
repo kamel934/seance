@@ -98,24 +98,37 @@ enum Lieu: Hashable {
     case chaine(String)
     /// Le choix des groupes que l’on garde.
     case groupes(Genre)
-    case ceSoir, favoris, maListe, telechargements, reglages, masquees
+    case ceSoir, favoris, maListe, telechargements, reglages, masquees, presentation
 }
-enum Onglet: Hashable { case accueil, direct, films, series, recherche }
+enum Onglet: Hashable {
+    case accueil, direct, films, series, recherche
+    init(_ g: Genre) { self = switch g { case .direct: .direct; case .films: .films; case .series: .series } }
+}
 
 /// Où l’on se trouve dans l’appli.
 @Observable final class Navigation {
     var onglet = Onglet.accueil
     var chemins: [Onglet: [Lieu]] = [:]
+    /// La catégorie que l’on regarde, quand elles se rangent en colonnes.
+    var choisies: [Genre: String] = [:]
     func aller(_ l: Lieu) { chemins[onglet, default: []].append(l) }
     func ouvrir(_ o: Onglet) { onglet = o }
     /// Ferme ces pages, et celles que l’on avait ouvertes depuis.
     func quitter(_ perdue: (Lieu) -> Bool) {
         for (o, l) in chemins { if let i = l.firstIndex(where: perdue) { chemins[o] = Array(l[..<i]) } }
     }
-    /// Une catégorie s’ouvre dans l’onglet de son genre : le retour y mène à l’Annuaire.
-    func ouvrir(_ k: Categorie) {
-        onglet = switch k.genre { case .direct: .direct; case .films: .films; case .series: .series }
-        chemins[onglet] = [.categorie(k.genre, k.id)]
+    /// Une catégorie s’ouvre dans l’onglet de son genre : le retour y mène à l’Annuaire. En colonnes, elle est déjà sur la première page.
+    func ouvrir(_ k: Categorie, en p: Presentation) {
+        onglet = Onglet(k.genre)
+        choisies[k.genre] = k.id
+        chemins[onglet] = p == .colonnes ? [] : [.categorie(k.genre, k.id)]
+    }
+    /// Change la présentation d’un genre, en restant sur la catégorie que l’on regarde.
+    func presenter(_ g: Genre, en p: Presentation, _ prefs: Preferences, depuis categorie: String? = nil) {
+        if let categorie { choisies[g] = categorie }
+        prefs.presentations[g] = p
+        // En colonnes, tout se passe sur la première page.
+        if p == .colonnes { chemins[Onglet(g)] = [] }
     }
 }
 
@@ -128,9 +141,9 @@ struct Onglets: View {
         @Bindable var rappels = modele.rappels
         TabView(selection: $navigation.onglet) {
             Tab(value: Onglet.accueil) { pile(.accueil) { Accueil() } } label: { repere("Accueil", "house") }
-            Tab(value: Onglet.direct) { pile(.direct) { Annuaire(genre: .direct) } } label: { repere("Direct", "tv") }
-            Tab(value: Onglet.films) { pile(.films) { Annuaire(genre: .films) } } label: { repere("Films", "film") }
-            Tab(value: Onglet.series) { pile(.series) { Annuaire(genre: .series) } } label: { repere("Séries", "rectangle.stack") }
+            Tab(value: Onglet.direct) { pile(.direct) { Rayonnages(genre: .direct) } } label: { repere("Direct", "tv") }
+            Tab(value: Onglet.films) { pile(.films) { Rayonnages(genre: .films) } } label: { repere("Films", "film") }
+            Tab(value: Onglet.series) { pile(.series) { Rayonnages(genre: .series) } } label: { repere("Séries", "rectangle.stack") }
             Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Recherche() } }
         }
         .tabBarMinimizeBehavior(.never)
@@ -173,6 +186,7 @@ struct Onglets: View {
                 case .telechargements: PageTelechargements()
                 case .reglages: Reglages()
                 case .masquees: CategoriesMasquees()
+                case .presentation: PagePresentation()
                 }
             }
         }

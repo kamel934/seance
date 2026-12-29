@@ -21,7 +21,7 @@ struct ChoixGroupes: View {
                     }
                 }
                 .id(genre)
-                .padding(.vertical, 8).background(Teinte.bloc, in: .rect(cornerRadius: 26, style: .continuous)).padding(.horizontal, 12)
+                .padding(.vertical, 6).background(Teinte.bloc, in: .rect(cornerRadius: 20, style: .continuous)).padding(.horizontal, 12)
                 Text("Tes favoris et ce que tu as commencé restent, même s’ils viennent d’un groupe masqué.")
                     .font(.velvo(15)).foregroundStyle(Teinte.secondaire).padding(.horizontal, marge)
             }
@@ -49,21 +49,21 @@ private struct LigneGroupe: View {
 
     var body: some View {
         Button(action: basculer) {
-            HStack(spacing: 14) {
-                ImageCategorie(genre: genre, images: p.images, nom: p.nom, largeur: genre == .direct ? 88 : 112, hauteur: 54)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(p.nom).font(.velvo(20, .demi))
-                        Text(genre.compter(p.nombre)).font(.velvo(15)).foregroundStyle(Teinte.secondaire)
+            HStack(spacing: 12) {
+                ImageCategorie(genre: genre, images: p.images, nom: p.nom, largeur: genre == .direct ? 58 : 80, hauteur: 38, rayon: 9)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(p.nom).font(.velvo(17, .demi))
+                        Text(genre.compter(p.nombre)).font(.velvo(14)).foregroundStyle(Teinte.secondaire)
                     }
                     .lineLimit(1)
-                    Text(p.exemples.joined(separator: ", ")).font(.velvo(15)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                    Text(p.exemples.joined(separator: ", ")).font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: garde ? "checkmark.circle.fill" : "circle").font(.system(size: 25, weight: garde ? .medium : .light))
-                    .symbolRenderingMode(.palette).foregroundStyle(garde ? Teinte.encre : .white.opacity(0.42), .white).frame(width: 30)
+                Image(systemName: garde ? "checkmark.circle.fill" : "circle").font(.system(size: 22, weight: garde ? .medium : .light))
+                    .symbolRenderingMode(.palette).foregroundStyle(garde ? Teinte.encre : .white.opacity(0.42), .white).frame(width: 28)
             }
-            .padding(.leading, 14).padding(.trailing, 16).frame(height: agrandi(76)).contentShape(.rect).opacity(masque ? 0.45 : 1)
+            .padding(.leading, 14).padding(.trailing, 14).frame(height: agrandi(56)).contentShape(.rect).opacity(masque ? 0.45 : 1)
         }
         .buttonStyle(Appui())
         .accessibilityLabel("\(p.nom), \(genre.compter(p.nombre))").accessibilityAddTraits(garde ? .isSelected : [])

@@ -1,19 +1,82 @@
 import SwiftUI
 import VelvoCoeur
 
+/// Ce qui remplit une catégorie : une chaîne ou un titre par ligne, ou plusieurs côte à côte.
 nonisolated enum LigneContenu: Identifiable, Equatable {
     case chaine(Chaine, rang: Int, dans: String)
+    case chaines([Chaine], dans: String)
     case oeuvre(Oeuvre, Genre, dans: String)
+    case oeuvres([Oeuvre], Genre, dans: String)
     case tout(Categorie)
 
     var id: String {
         switch self {
         case let .chaine(c, _, k): "\(k)/\(c.id)"
+        case let .chaines(l, k): "\(k)/m/\(l[0].id)"
         case let .oeuvre(o, _, k): "\(k)/\(o.id)"
+        case let .oeuvres(l, _, k): "\(k)/m/\(l[0].id)"
         case let .tout(k): "\(k.id)//tout"
         }
     }
-    var categorie: String { switch self { case let .chaine(_, _, k), let .oeuvre(_, _, k): k; case let .tout(k): k.id } }
+    var categorie: String { switch self { case let .chaine(_, _, k), let .chaines(_, k), let .oeuvre(_, _, k), let .oeuvres(_, _, k): k; case let .tout(k): k.id } }
+
+    /// Tout ce que contient une catégorie, ou ses `limite` premiers titres et de quoi voir les autres.
+    static func de(_ k: Categorie, _ e: Etalage, en p: Presentation, limite: Int = .max) -> [LigneContenu] {
+        if k.genre == .direct {
+            let l = e.chaines(categorie: k.id)
+            return p == .mosaique ? l.paquets(4).map { .chaines($0, dans: k.id) } : l.enumerated().map { .chaine($1, rang: $0 + 1, dans: k.id) }
+        }
+        let l = e.oeuvres(categorie: k.id, limite: limite)
+        let lignes: [LigneContenu] = p == .liste ? l.map { .oeuvre($0, k.genre, dans: k.id) } : l.paquets(p == .colonnes ? 3 : 4).map { .oeuvres($0, k.genre, dans: k.id) }
+        return lignes + (l.count == limite && k.nombre > limite ? [.tout(k)] : [])
+    }
+}
+
+/// La hauteur de chaque ligne, connue d’avance. `cote` : la largeur d’une case.
+struct HauteursContenu {
+    let chaine: CGFloat, chaines: CGFloat, oeuvre: CGFloat, oeuvres: CGFloat, tout: CGFloat
+
+    init(cote: CGFloat) {
+        (chaine, oeuvre, tout) = (agrandi(52), max(74, agrandi(62)), agrandi(52))
+        (chaines, oeuvres) = (CaseChaine.hauteur(cote) + 10, cote * 1.5 + 8)
+    }
+
+    func de(_ l: LigneContenu) -> CGFloat {
+        switch l {
+        case .chaine: chaine
+        case .chaines: chaines
+        case .oeuvre: oeuvre
+        case .oeuvres: oeuvres
+        case .tout: tout
+        }
+    }
+}
+
+/// Une ligne de contenu, telle qu’on la voit.
+struct VueContenu: View {
+    let ligne: LigneContenu
+    let cote: CGFloat
+    /// Dans la colonne de droite, la place est comptée.
+    var serre = false
+    @Environment(Modele.self) private var modele
+
+    var body: some View {
+        switch ligne {
+        case let .chaine(c, rang, k): LigneChaine(c: c, rang: serre ? nil : rang, serre: serre) { modele.lecture.chaine(c, dans: .categorie(k)) }
+        case let .chaines(l, k): rangee { ForEach(l) { c in CaseChaine(c: c, largeur: cote) { modele.lecture.chaine(c, dans: .categorie(k)) } } }
+        case let .oeuvre(o, g, _): LigneOeuvre(o: o, genre: g)
+        case let .oeuvres(l, g, _): rangee { ForEach(l) { CarteAffiche(u: Une(genre: g, oeuvre: $0), largeur: cote) } }
+        case let .tout(k): VoirTout(k: k)
+        }
+    }
+
+    private func rangee<C: View>(@ViewBuilder _ cases: () -> C) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            cases()
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, serre ? 10 : marge).padding(.top, serre ? 8 : 0).frame(maxHeight: .infinity, alignment: .top)
+    }
 }
 
 /// La liste du 8 : les catégories d’un pays se suivent, chacune sous son titre. Le pouce sur le bord droit saute de l’une à l’autre.
@@ -28,67 +91,47 @@ struct EnContinu: View {
     @State private var tranches: [Tranche<LigneContenu>] = []
     /// Pour la règle.
     @State private var categories: [Categorie] = []
+    /// Où reprendre quand la présentation change.
+    @State private var reprise: String?
 
     var body: some View {
-        let regle = categories.count > 1
-        GrandeListe(
-            tranches: tranches, defilement: defilement, depart: depart, indicateur: !regle,
-            hauteur: { l in switch l { case .chaine: agrandi(80); case .oeuvre: 122; case .tout: agrandi(64) } },
-            hauteurTitre: { _ in agrandi(50) },
-            titreLu: { t in "\(t.nom), \(genre.compter(t.nombre))" },
-            repere: \.categorie,
-            cellule: { l in
-                Group {
-                    switch l {
-                    case let .chaine(c, rang, k): LigneChaine(c: c, rang: rang) { modele.lecture.chaine(c, dans: .categorie(k)) }
-                    case let .oeuvre(o, g, _): LigneOeuvre(o: o, genre: g)
-                    case let .tout(k): VoirTout(k: k)
-                    }
-                }
-                .padding(.trailing, regle ? 40 : 8).environment(modele).environment(navigation)
-            },
-            titre: { t in TitreCategorie(nom: t.nom, nombre: t.nombre) })
-            .ignoresSafeArea()
-            .overlay { if regle { Regle(categories: categories, defilement: defilement) } }
-            .background(Teinte.fond)
-            .navigationTitle(titre).navigationBarTitleDisplayMode(.inline)
-            .toolbar { barre }
-            .toolbarBackground(Teinte.fond, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar)
-            .onAppear { if pays == nil { choisir(modele.etalage.regions(genre).rayons.first { r in r.categories.contains { $0.id == depart } }) } }
-            .onChange(of: modele.prefs.epinglees) { remplir() }
-            .onChange(of: modele.edition) { choisir(pays.flatMap { modele.etalage.rayon(genre, $0.id) } ?? pays) }
+        let regle = categories.count > 1, p = modele.prefs.presentation(genre)
+        Mesuree { largeur in
+            let droite: CGFloat = regle ? 40 : 8, cote = maille(largeur - marge - max(droite, 14), 4, 8), mesures = HauteursContenu(cote: cote), hautTitre = agrandi(36)
+            GrandeListe(
+                tranches: tranches, defilement: defilement, depart: .tranche(reprise ?? depart), largeur: largeur, indicateur: !regle,
+                hauteur: { mesures.de($0) },
+                hauteurTitre: { _ in hautTitre },
+                titreLu: { t in "\(t.nom), \(genre.compter(t.nombre))" },
+                repere: { $0.categorie },
+                cellule: { l in VueContenu(ligne: l, cote: cote).padding(.trailing, droite).environment(modele).environment(navigation) },
+                titre: { t in TitreCategorie(nom: t.nom, nombre: t.nombre) })
+                // Une autre présentation est une autre liste, ouverte au même endroit.
+                .id(p)
+        }
+        .ignoresSafeArea()
+        .overlay { if regle { Regle(categories: categories, defilement: defilement) } }
+        .background(Teinte.fond)
+        .navigationTitle(pays?.nom ?? genre.nom).navigationBarTitleDisplayMode(.inline)
+        .toolbar { barre }
+        .toolbarBackground(Teinte.fond, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar)
+        .onAppear { if pays == nil { choisir(modele.etalage.regions(genre).rayons.first { r in r.categories.contains { $0.id == depart } }) } }
+        .onChange(of: modele.prefs.epinglees) { remplir() }
+        .onChange(of: p) { remplir() }
+        .onChange(of: modele.edition) { choisir(pays.flatMap { modele.etalage.rayon(genre, $0.id) } ?? pays) }
     }
-
-    private var titre: String { pays.map(\.nom) ?? genre.nom }
 
     @ToolbarContentBuilder private var barre: some ToolbarContent {
-        let regions = modele.etalage.regions(genre)
         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-        ToolbarItem(placement: .topBarLeading) {
-            if regions.rayons.count > 1 {
-                Menu {
-                    ForEach(regions) { r in
-                        if r.rayons.count == 1 { choix(r.rayons[0], r.nom) } else { Menu(r.nom) { ForEach(r.rayons) { choix($0, $0.nom) } } }
-                    }
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        if let p = pays?.rayon, !p.nom.isEmpty, let x = p.prefixe { Text(x).font(.velvo(26, .gras)).foregroundStyle(.white.opacity(0.5)) }
-                        Text(titre).font(.velvo(26, .gras)).lineLimit(1).minimumScaleFactor(0.7)
-                        Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold)).foregroundStyle(Teinte.secondaire)
-                    }
-                    .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 270, alignment: .leading)
-                }
-                .menuOrder(.fixed).accessibilityLabel("\(titre), changer de pays")
-            } else { Text(genre.nom).font(.velvo(26, .gras)).lineLimit(1).fixedSize() }
-        }
-        .sharedBackgroundVisibility(.hidden)
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .topBarLeading) { MenuPays(genre: genre, pays: pays) { choisir($0) }.environment(modele) }.sharedBackgroundVisibility(.hidden)
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            MenuAffichage(genre: genre, dansLaBarre: true) {
+                reprise = defilement.repere
+                return reprise
+            }
+            .environment(modele).environment(navigation)
             Button(genre == .direct ? "Mes chaînes" : "Ma liste", systemImage: "heart") { navigation.aller(genre == .direct ? .favoris : .maListe) }
         }
-    }
-
-    private func choix(_ r: RayonVu, _ nom: String) -> some View {
-        Button { choisir(r) } label: { if r.id == pays?.id { Label(nom, systemImage: "checkmark") } else { Text(nom) } }
     }
 
     private func choisir(_ r: RayonVu?) {
@@ -100,23 +143,18 @@ struct EnContinu: View {
 
     private func remplir() {
         guard let pays else { return }
-        let e = modele.etalage, rangees = modele.rangees(pays)
-        categories = rangees
-        tranches = rangees.map { k in
-            let nom = k.court.isEmpty ? k.nom : k.court
-            if genre == .direct { return Tranche(id: k.id, nom: nom, nombre: k.nombre, lignes: e.chaines(categorie: k.id).enumerated().map { .chaine($1, rang: $0 + 1, dans: k.id) }) }
-            let l = e.oeuvres(categorie: k.id, limite: 60)
-            return Tranche(id: k.id, nom: nom, nombre: k.nombre, lignes: l.map { .oeuvre($0, genre, dans: k.id) } + (k.nombre > l.count ? [.tout(k)] : []))
-        }
+        let e = modele.etalage, p = modele.prefs.presentation(genre)
+        categories = modele.rangees(pays)
+        tranches = categories.map { Tranche(id: $0.id, nom: $0.titre, nombre: $0.nombre, lignes: LigneContenu.de($0, e, en: p, limite: 60)) }
     }
 }
 
 private struct TitreCategorie: View {
     let nom: String, nombre: Int
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(nom).font(.velvo(21, .gras)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
-            Text(Temps.nombre(nombre)).font(.velvo(16, .moyen)).foregroundStyle(Teinte.secondaire)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(nom).font(.velvo(18, .gras)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+            Text(Temps.nombre(nombre)).font(.velvo(14, .moyen)).foregroundStyle(Teinte.secondaire)
             Spacer(minLength: 0)
         }
         .padding(.leading, marge).padding(.trailing, 44).frame(maxHeight: .infinity).background(Teinte.fond)
@@ -126,53 +164,96 @@ private struct TitreCategorie: View {
 
 // MARK: - Lignes
 
-/// Une chaîne : son numéro, son logo, ce qui passe et jusqu’à quand.
-struct LigneChaine: View {
+/// Ce que l’on peut faire d’une chaîne en restant appuyé dessus.
+struct MenuChaine: View {
     let c: Chaine
-    var rang: Int?
     let lancer: () -> Void
     @Environment(Modele.self) private var modele
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
+        let favorite = modele.prefs.chainesFavorites.contains(c.id)
+        Button("Regarder", systemImage: "play") { lancer() }
+        Button("Programme", systemImage: "list.bullet") { navigation.aller(.chaine(c.id)) }
+        Button(favorite ? "Retirer de mes chaînes" : "Ajouter à mes chaînes", systemImage: favorite ? "heart.slash" : "heart") { modele.prefs.basculerFavorite(c.id) }
+    }
+}
+
+/// Une chaîne : son numéro, son logo, ce qui passe et jusqu’à quand.
+struct LigneChaine: View {
+    let c: Chaine
+    var rang: Int?
+    /// Dans la colonne de droite, la place est comptée.
+    var serre = false
+    let lancer: () -> Void
+    @Environment(Modele.self) private var modele
+
+    var body: some View {
         let p = modele.guide.enCours(c), favorite = modele.prefs.chainesFavorites.contains(c.id)
         HStack(spacing: 0) {
             Button(action: lancer) {
-                HStack(spacing: 12) {
-                    if let rang { Text("\(rang)").font(.velvo(14, .moyen)).monospacedDigit().foregroundStyle(Teinte.secondaire).lineLimit(1).minimumScaleFactor(0.6).frame(width: 26) }
-                    TuileLogo(adresse: c.logo, nom: c.nom)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 7) {
-                            Text(c.nom).font(.velvo(17, .demi)).lineLimit(1)
-                            if c.versions.contains(where: { $0.qualite == .uhd }) { Etiquette(texte: "4K") }
+                HStack(spacing: 10) {
+                    if let rang { Text("\(rang)").font(.velvo(13, .moyen)).monospacedDigit().foregroundStyle(Teinte.secondaire).lineLimit(1).minimumScaleFactor(0.6).frame(width: 24) }
+                    TuileLogo(adresse: c.logo, nom: c.nom, largeur: serre ? 48 : 58, hauteur: serre ? 31 : 37, rayon: 8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(c.nom).font(.velvo(serre ? 15 : 16, .demi)).lineLimit(1)
+                            if c.en4K { Etiquette(texte: "4K") }
                         }
                         if let p {
-                            Text(p.titre).font(.velvo(15)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                             HStack(spacing: 8) {
-                                BarreAvancee(part: modele.maintenant.timeIntervalSince(p.debut) / max(1, p.duree))
-                                Text(Temps.heure(p.fin)).font(.velvo(14)).foregroundStyle(Teinte.secondaire).fixedSize()
+                                Text(p.titre).lineLimit(1)
+                                Spacer(minLength: 0)
+                                Text(Temps.heure(p.fin)).monospacedDigit().fixedSize()
                             }
-                            .frame(maxWidth: 210)
+                            .font(.velvo(serre ? 13 : 14)).foregroundStyle(Teinte.secondaire)
+                            BarreAvancee(part: modele.maintenant.timeIntervalSince(p.debut) / max(1, p.duree), epaisseur: 2)
                         }
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, rang == nil ? marge : 12).frame(maxHeight: .infinity).contentShape(.rect)
+                .padding(.leading, rang != nil || serre ? 10 : marge).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(Appui())
-            Marque(symbole: "heart", la: favorite, nom: favorite ? "Retirer de mes chaînes" : "Ajouter à mes chaînes") { modele.prefs.basculerFavorite(c.id) }
+            Marque(symbole: "heart", la: favorite, nom: favorite ? "Retirer de mes chaînes" : "Ajouter à mes chaînes", taille: serre ? 15 : 17) { modele.prefs.basculerFavorite(c.id) }
         }
-        .contextMenu {
-            Button("Regarder", systemImage: "play") { lancer() }
-            Button("Programme", systemImage: "list.bullet") { navigation.aller(.chaine(c.id)) }
-            Button(favorite ? "Retirer de mes chaînes" : "Ajouter à mes chaînes", systemImage: favorite ? "heart.slash" : "heart") { modele.prefs.basculerFavorite(c.id) }
-        }
+        .contextMenu { MenuChaine(c: c, lancer: lancer) }
         .task(id: c.id) {
             // Un défilement rapide ne demande rien au serveur.
             try? await Task.sleep(for: .milliseconds(180))
             if !Task.isCancelled { modele.guide.demander(c) }
         }
     }
+}
+
+/// Une chaîne en mosaïque : son logo, et son nom dessous.
+struct CaseChaine: View {
+    let c: Chaine
+    let largeur: CGFloat
+    let lancer: () -> Void
+    @Environment(Modele.self) private var modele
+
+    private static func logo(_ largeur: CGFloat) -> CGFloat { (largeur * 0.6).rounded() }
+    static func hauteur(_ largeur: CGFloat) -> CGFloat { logo(largeur) + 4 + agrandi(17) }
+
+    var body: some View {
+        let favorite = modele.prefs.chainesFavorites.contains(c.id)
+        Button(action: lancer) {
+            VStack(spacing: 4) {
+                TuileLogo(adresse: c.logo, nom: c.nom, largeur: largeur, hauteur: Self.logo(largeur), rayon: 10)
+                    .overlay(alignment: .topTrailing) {
+                        if favorite { Image(systemName: "heart.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Teinte.rouge).frame(width: 20, height: 20).background(.black.opacity(0.5), in: .circle).padding(3) }
+                    }
+                // Coupé au milieu : « beIN SPORTS 1 » et « beIN SPORTS 2 » ne diffèrent que par la fin.
+                nom.font(.velvo(13, .moyen)).lineLimit(1).truncationMode(.middle).frame(width: largeur)
+            }
+        }
+        .buttonStyle(Appui())
+        .accessibilityLabel([c.nom, c.en4K ? "4K" : nil, favorite ? "dans mes chaînes" : nil].compactMap { $0 }.joined(separator: ", "))
+        .contextMenu { MenuChaine(c: c, lancer: lancer) }
+    }
+
+    private var nom: Text { c.en4K ? Text("\(c.nom) \(Text(verbatim: "4K").foregroundStyle(Teinte.secondaire))") : Text(c.nom) }
 }
 
 /// Un film ou une série : son affiche, son année, sa note.
@@ -185,23 +266,23 @@ struct LigneOeuvre: View {
         let cle = Une.cle(genre, o.id), gardee = modele.prefs.maListe.contains(cle)
         HStack(spacing: 0) {
             Button { navigation.aller(.oeuvre(genre, o.id)) } label: {
-                HStack(spacing: 14) {
-                    Affiche(adresse: o.affiche, titre: o.titre, largeur: 72, rayon: 11, taille: .vignette)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(o.titre).font(.velvo(18, .demi)).lineLimit(2).multilineTextAlignment(.leading)
-                        HStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    Affiche(adresse: o.affiche, titre: o.titre, largeur: 44, rayon: 7, taille: .vignette)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(o.titre).font(.velvo(16, .demi)).lineLimit(2).multilineTextAlignment(.leading)
+                        HStack(spacing: 9) {
                             if let a = o.annee { Text(String(a)) }
                             if let n = o.note, n > 0 { Note(n: n) }
+                            HStack(spacing: 5) { ForEach(o.versions.etiquettes, id: \.self) { Etiquette(texte: $0) } }
                         }
-                        .font(.velvo(15)).foregroundStyle(Teinte.secondaire)
-                        HStack(spacing: 6) { ForEach(o.versions.etiquettes, id: \.self) { Etiquette(texte: $0) } }
+                        .font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, marge).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(Appui())
-            Marque(symbole: "heart", la: gardee, nom: gardee ? "Retirer de Ma liste" : "Ajouter à Ma liste") { modele.prefs.basculerListe(cle) }
+            Marque(symbole: "heart", la: gardee, nom: gardee ? "Retirer de Ma liste" : "Ajouter à Ma liste", taille: 17) { modele.prefs.basculerListe(cle) }
         }
     }
 }
@@ -223,11 +304,11 @@ private struct VoirTout: View {
     var body: some View {
         Button { navigation.aller(.tout(k.genre, k.id)) } label: {
             HStack {
-                Text("Voir les \(k.genre.compter(k.nombre))").font(.velvo(17, .demi))
+                Text("Voir les \(k.genre.compter(k.nombre))").font(.velvo(15, .demi))
                 Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Teinte.secondaire)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Teinte.secondaire)
             }
-            .padding(.horizontal, 18).frame(maxHeight: .infinity).background(Teinte.surface, in: .rect(cornerRadius: 16)).padding(.leading, marge).padding(.trailing, 8).padding(.vertical, 6)
+            .padding(.horizontal, 14).frame(maxHeight: .infinity).background(Teinte.surface, in: .rect(cornerRadius: 12)).padding(.leading, marge).padding(.trailing, 8).padding(.vertical, 5)
         }
         .buttonStyle(Appui())
     }

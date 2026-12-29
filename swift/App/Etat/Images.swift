@@ -199,12 +199,18 @@ struct TuileLogo: View {
                     Image(uiImage: i.image).resizable().interpolation(.high).scaledToFit().padding(.horizontal, largeur * 0.1).padding(.vertical, hauteur * 0.12)
                 } else {
                     LinearGradient(colors: [Teinte.de(nom), Teinte.de(nom).opacity(0.6)], startPoint: .top, endPoint: .bottom)
-                    Text(nom).font(.velvo(min(15, hauteur * 0.25), .demi)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7).padding(4)
+                    // Trop petite pour un nom, que l’on lit de toute façon à côté.
+                    if hauteur < 64 { Text(initiales).font(.velvo(hauteur * 0.42, .demi)).foregroundStyle(.white.opacity(0.85)) } else {
+                        Text(nom).font(.velvo(min(15, hauteur * 0.25), .demi)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7).padding(4)
+                    }
                 }
             }
         }
         .frame(width: largeur, height: hauteur).clipShape(.rect(cornerRadius: rayon)).accessibilityHidden(true)
     }
+
+    /// « Canal Sport » : « CS ».
+    private var initiales: String { nom.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased() }
 }
 
 /// Ce qui fait reconnaître une catégorie : le logo d’une de ses chaînes, ou trois affiches d’un seul tenant. Une image introuvable laisse sa place à la suivante.
@@ -246,7 +252,7 @@ struct Affiche: View {
             Rectangle().fill(LinearGradient(colors: [Teinte.de(titre), Teinte.de(titre).opacity(0.55)], startPoint: .top, endPoint: .bottom))
                 .overlay {
                     if let i { Image(uiImage: i.image).resizable().scaledToFill() }
-                    else { Text(titre).font(.velvo(max(13, largeur * 0.12), .demi)).multilineTextAlignment(.center).minimumScaleFactor(0.7).padding(8) }
+                    else if largeur >= 70 { Text(titre).font(.velvo(max(13, largeur * 0.12), .demi)).multilineTextAlignment(.center).minimumScaleFactor(0.7).padding(largeur < 110 ? 5 : 8) }
                 }
         }
         .frame(width: largeur, height: largeur * 1.5).clipShape(.rect(cornerRadius: rayon)).accessibilityHidden(true)

@@ -23,7 +23,7 @@ func fournisseurMondial() throws -> Catalogue {
 
 @Test func laGrandeListeSuitLOrdreDuFournisseurEtGardeSesPrefixes() throws {
     let r = try fournisseurMondial().regions(.direct)
-    #expect(r.map(\.nom) == ["VIP", "EU", "AR", "AF", "Adultes"])
+    #expect(r.map(\.nom) == ["VIP", "EU", "AR", "AF"])
     let eu = try #require(r.first { $0.nom == "EU" })
     #expect(eu.rayons.map(\.nom) == ["Albania", "France", "UK", "Spain", "Germany", "Italy"])
     #expect(eu.rayons[1].categories.map(\.court) == ["Generale", "Cinéma", "Sports", "Kids"])
@@ -45,28 +45,32 @@ func fournisseurMondial() throws -> Catalogue {
 @Test func neGarderQueQuelquesPrefixes() throws {
     let c = try fournisseurMondial()
     let ecartes: [Genre: Set<String>] = [.direct: ["VIP", "AF"]]
-    let f = c.filtre(ecartes: ecartes, adultes: false)
+    let f = c.filtre(ecartes: ecartes)
     #expect(f.regions(.direct).map(\.nom) == ["EU", "AR"])
     #expect(f.chaines.count == 80 && f.films.count == c.films.count)
     #expect(f.regions(.direct).maison(choisi: "AF|", region: "FR", langue: "fr")?.rayon.titre == "EU France")
     // Une chaîne aimée reste, sans ramener son groupe.
     let aimee = try #require(c.chaines.first { $0.categories.contains { $0.contains("VIP|") } })
     #expect(!f.chaines.contains { $0.id == aimee.id })
-    let avec = c.filtre(ecartes: ecartes, adultes: false, toujours: [aimee.id])
+    let avec = c.filtre(ecartes: ecartes, toujours: [aimee.id])
     #expect(avec.chaines.count == 81 && avec.chaines.contains { $0.id == aimee.id })
     #expect(avec.regions(.direct).map(\.nom) == ["EU", "AR"])
 }
 
-@Test func lesAdultesNeDependentPasDesPrefixes() throws {
+/// Aucun réglage ne ramène ce qui est réservé aux adultes, pas même une chaîne aimée autrefois.
+@Test func rienPourLesAdultesNeSeMontre() throws {
     let c = try fournisseurMondial()
     let reservee = try #require(c.chaines.first { $0.adulte })
-    #expect(c.filtre(ecartes: [.direct: ["VIP", "AF"]], adultes: true).regions(.direct).map(\.nom) == ["EU", "AR", "Adultes"])
-    #expect(!c.filtre(adultes: false, toujours: [reservee.id]).chaines.contains { $0.adulte })
+    #expect(!c.regions(.direct).rayons.contains { $0.categories.contains { $0.adulte } })
+    let f = c.filtre(toujours: [reservee.id])
+    #expect(!f.chaines.contains { $0.adulte } && !f.categories.contains { $0.adulte })
+    #expect(f.chaines.count == c.chaines.count - 3 && f.films.count == c.films.count)
+    #expect(Etalage(f).chaine(reservee.id) == nil)
 }
 
 /// Le fournisseur a renommé les préfixes que l’on gardait : mieux vaut tout montrer qu’une page vide.
 @Test func unGenreNeSeVideJamaisEntierement() throws {
-    let f = try fournisseurMondial().filtre(ecartes: [.direct: ["VIP", "EU", "AR", "AF"], .films: ["EN"]], adultes: false)
+    let f = try fournisseurMondial().filtre(ecartes: [.direct: ["VIP", "EU", "AR", "AF"], .films: ["EN"]])
     #expect(f.regions(.direct).map(\.nom) == ["VIP", "EU", "AR", "AF"])
     #expect(f.regions(.films).map(\.nom) == ["FR"])
 }

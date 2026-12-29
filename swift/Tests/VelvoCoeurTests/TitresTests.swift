@@ -37,3 +37,12 @@ private func dire(_ l: Lu, _ plus: Bool?) -> String {
     for i in 0..<20_000 { _ = lireTitre("|FR| Le Film Numéro \(i) (2024) 4K VOSTFR") }
     print("MESURE 20 000 titres : \(Date().timeIntervalSince(debut)) s")
 }
+
+@Test func uneCategoriePourAdultesSeReconnaitDansChaqueLangue() {
+    for n in ["XX | FOR ADULT", "ADULT +18 PORN", "+18 | ADULTS", "FR | ADULTES", "ES | ADULTOS", "IT | ADULTI", "DE | ERWACHSENE", "NL | VOLWASSENEN", "TR | YETİŞKİN", "XXX", "VOD EROTIK", "18+ VOD"] {
+        #expect(lireNomCategorie(n).adulte, "\(n)")
+    }
+    for n in ["US | ADULT SWIM", "FR | JEUNES ADULTES", "YOUNG ADULT", "EU | FRANCE CINEMA", "VIP | UEFA PPV 18", "KO | KOREA"] {
+        #expect(!lireNomCategorie(n).adulte, "\(n)")
+    }
+}

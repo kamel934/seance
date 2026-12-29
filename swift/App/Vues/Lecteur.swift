@@ -435,7 +435,7 @@ private struct VoletChaines: View {
         switch g {
         case .favoris: "Mes chaînes"
         case .toutes: "Toutes les chaînes"
-        case let .categorie(id): modele.etalage.categorie(id).map { $0.court.isEmpty ? $0.nom : $0.court } ?? "Chaînes"
+        case let .categorie(id): modele.etalage.categorie(id)?.titre ?? "Chaînes"
         }
     }
 }

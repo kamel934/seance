@@ -15,7 +15,10 @@ import VelvoCoeur
     var ecartes: [Genre: Set<String>] = [:] { didSet { garder() } }
     /// Le pays à ouvrir en premier dans chaque genre ; absent : celui des réglages de l’iPhone.
     var maisons: [Genre: String] = [:] { didSet { garder() } }
-    var adultes = false { didSet { garder() } }
+    /// Comment se rangent les catégories et ce qu’elles contiennent ; absent : en liste.
+    var presentations: [Genre: Presentation] = [:] { didSet { garder() } }
+    /// Les vidéos s’ouvrent debout.
+    var debout = false { didSet { garder() } }
     var avancements: Avancements = [:] { didSet { garder() } }
     /// Version choisie à la main : titre et signature.
     var versions: [String: String] = [:] { didSet { garder() } }
@@ -34,7 +37,8 @@ import VelvoCoeur
     var suivis: [String: Suivi] = [:] { didSet { garder() } }
 
     private struct Copie: Codable {
-        var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, ecartes: [Genre: Set<String>]?, maisons: [Genre: String]?, adultes: Bool?
+        var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, ecartes: [Genre: Set<String>]?, maisons: [Genre: String]?
+        var presentations: [Genre: Presentation]?, debout: Bool?
         var avancements: Avancements?, versions: [String: String]?, recherches: [String]?, derniereChaine: String?, tri: Tri?, groupe: Groupe?
         var languesLecture: Langues?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
     }
@@ -46,7 +50,8 @@ import VelvoCoeur
     init() {
         if let d = try? Data(contentsOf: Self.fichier), let c = try? JSONDecoder().decode(Copie.self, from: d) {
             (maListe, chainesFavorites, epinglees, masquees) = (c.maListe ?? [], c.chainesFavorites ?? [], c.epinglees ?? [], c.masquees ?? [])
-            (ecartes, maisons, adultes, avancements, versions) = (c.ecartes ?? [:], c.maisons ?? [:], c.adultes ?? false, c.avancements ?? [:], c.versions ?? [:])
+            (ecartes, maisons, avancements, versions) = (c.ecartes ?? [:], c.maisons ?? [:], c.avancements ?? [:], c.versions ?? [:])
+            (presentations, debout) = (c.presentations ?? [:], c.debout ?? false)
             (recherches, derniereChaine, tri, groupe) = (c.recherches ?? [], c.derniereChaine, c.tri ?? .ajout, c.groupe)
             (languesLecture, hls, source, rappels, suivis) = (c.languesLecture ?? Langues(), c.hls ?? HabitudesHls(), c.source, c.rappels ?? [], c.suivis ?? [:])
         }
@@ -64,10 +69,11 @@ import VelvoCoeur
 
     /// Tout de suite : l’appli part en arrière-plan.
     func ecrire() {
-        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, adultes: adultes, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, languesLecture: languesLecture, hls: hls, source: source, rappels: rappels, suivis: suivis)
+        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, presentations: presentations, debout: debout, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, languesLecture: languesLecture, hls: hls, source: source, rappels: rappels, suivis: suivis)
         try? JSONEncoder().encode(c).write(to: Self.fichier, options: .atomic)
     }
 
+    func presentation(_ g: Genre) -> Presentation { presentations[g] ?? .liste }
     func basculerListe(_ cle: String) { if maListe.contains(cle) { maListe.removeAll { $0 == cle } } else { maListe.insert(cle, at: 0) } }
     /// Une nouvelle favorite se range après les autres : l’ordre choisi ne bouge pas.
     func basculerFavorite(_ id: String) {
@@ -91,7 +97,8 @@ import VelvoCoeur
     }
     /// Une appli neuve.
     func oublierTout() {
-        (maListe, chainesFavorites, epinglees, masquees, ecartes, maisons, adultes) = ([], [], [], [], [:], [:], false)
+        (maListe, chainesFavorites, epinglees, masquees, ecartes, maisons) = ([], [], [], [], [:], [:])
+        (presentations, debout) = ([:], false)
         (avancements, versions, recherches, derniereChaine, tri, groupe) = ([:], [:], [], nil, .ajout, nil)
         (languesLecture, hls, source, rappels, suivis) = (Langues(), HabitudesHls(), nil, [], [:])
     }

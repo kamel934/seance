@@ -193,12 +193,12 @@ nonisolated struct Vitrine: Sendable {
         calcul += 1
         let celui = calcul
         let voulus = sources.filter { prefs.source == nil || $0.id == prefs.source }.compactMap { parSource[$0.id] }
-        let (adultes, cachees, ecartes, siens, ici) = (prefs.adultes, prefs.masquees, prefs.ecartes, misDeCote, Locale.current)
+        let (cachees, ecartes, siens, ici) = (prefs.masquees, prefs.ecartes, misDeCote, Locale.current)
         let r = await Task.detached(priority: .userInitiated) { () -> (Etalage, [Categorie], [Genre: [Prefixe]]) in
             let reuni = voulus.count == 1 ? voulus[0] : fusionner(voulus)
             var prefixes: [Genre: [Prefixe]] = [:]
             for g in Genre.allCases { prefixes[g] = reuni.prefixes(g, region: ici.region?.identifier, langue: ici.language.languageCode?.identifier) }
-            return (Etalage(reuni.filtre(ecartes: ecartes, masquees: cachees, adultes: adultes, toujours: siens)), reuni.categories.filter { cachees.contains($0.id) }, prefixes)
+            return (Etalage(reuni.filtre(ecartes: ecartes, masquees: cachees, toujours: siens)), reuni.categories.filter { !$0.adulte && cachees.contains($0.id) }, prefixes)
         }.value
         guard celui == calcul else { return }
         (etalage, masquees, prefixes) = r
@@ -298,6 +298,13 @@ extension Genre {
         let quoi = switch self { case .direct: "chaîne"; case .films: "film"; case .series: "série" }
         return "\(Temps.nombre(n)) \(quoi)\(n > 1 ? "s" : "")"
     }
+}
+extension Categorie {
+    /// « Cinema » pour « EU | FRANCE CINEMA ».
+    var titre: String { court.isEmpty ? nom : court }
+}
+extension Chaine {
+    var en4K: Bool { versions.contains { $0.qualite == .uhd } }
 }
 extension Une {
     /// « film:id », « serie:id » : la clé de Ma liste.
