@@ -23,6 +23,10 @@ final class DelegueAppli: NSObject, UIApplicationDelegate {
     /// Le lecteur se regarde couché, tout le reste debout.
     static var paysage = false
 
+    func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if let f = UIFont(name: "InstrumentSans-SemiBold", size: 11) { for e in [UIControl.State.normal, .selected] { UITabBarItem.appearance().setTitleTextAttributes([.font: f], for: e) } }
+        return true
+    }
     func application(_: UIApplication, supportedInterfaceOrientationsFor _: UIWindow?) -> UIInterfaceOrientationMask { Self.paysage ? .landscape : .portrait }
     func application(_: UIApplication, handleEventsForBackgroundURLSession _: String, completionHandler fini: @escaping () -> Void) { MagasinFichiers.reveil = fini }
 
@@ -90,10 +94,10 @@ struct Onglets: View {
         @Bindable var lecture = modele.lecture
         @Bindable var rappels = modele.rappels
         TabView(selection: $navigation.onglet) {
-            Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) { pile(.accueil) { Accueil() } }
-            Tab("Direct", systemImage: "tv", value: Onglet.direct) { pile(.direct) { Annuaire(genre: .direct) } }
-            Tab("Films", systemImage: "film", value: Onglet.films) { pile(.films) { Annuaire(genre: .films) } }
-            Tab("Séries", systemImage: "rectangle.stack", value: Onglet.series) { pile(.series) { Annuaire(genre: .series) } }
+            Tab(value: Onglet.accueil) { pile(.accueil) { Accueil() } } label: { repere("Accueil", "house") }
+            Tab(value: Onglet.direct) { pile(.direct) { Annuaire(genre: .direct) } } label: { repere("Direct", "tv") }
+            Tab(value: Onglet.films) { pile(.films) { Annuaire(genre: .films) } } label: { repere("Films", "film") }
+            Tab(value: Onglet.series) { pile(.series) { Annuaire(genre: .series) } } label: { repere("Séries", "rectangle.stack") }
             Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Recherche() } }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -106,6 +110,9 @@ struct Onglets: View {
             Button("Plus tard", role: .cancel) {}
         } message: { Text("Autorise-les pour être prévenu avant le début d’un programme.") }
     }
+
+    /// Une icône fine : iOS remplit d’office celles de la barre.
+    private func repere(_ nom: String, _ icone: String) -> some View { Label { Text(nom) } icon: { Image(systemName: icone).environment(\.symbolVariants, .none) } }
 
     private func pile<V: View>(_ o: Onglet, @ViewBuilder _ racine: () -> V) -> some View {
         NavigationStack(path: Binding { navigation.chemins[o] ?? [] } set: { navigation.chemins[o] = $0 }) {

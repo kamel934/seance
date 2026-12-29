@@ -53,7 +53,6 @@ private struct FicheOeuvre: View {
         .background { ZStack { Teinte.fond; LinearGradient(colors: [couleur, couleur.opacity(0.35)], startPoint: .top, endPoint: .bottom) }.ignoresSafeArea() }
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 330 } action: { _, oui in withAnimation(.easeOut(duration: 0.2)) { descendu = oui } }
         .navigationBarTitleDisplayMode(.inline).navigationTitle(descendu ? o.titre : "")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Sur la télé", systemImage: "airplay.video") { televiseurs = true } } }
         .sheet(isPresented: $versions) { ChoixVersion(cle: Une.cle(genre, o.id), versions: toutesVersions) }
         .sheet(isPresented: $televiseurs) { ChoixTele(media: aLancer) }
         .task(id: o.id) { await charger() }
@@ -104,11 +103,9 @@ private struct FicheOeuvre: View {
     private var infos: some View {
         let duree = f?.fiche.duree.map { Temps.duree($0) }
         let saisons = Set((f?.episodes ?? []).map(\.saison)).count
-        let genres = (f?.fiche.genres ?? o.genres ?? []).prefix(2).joined(separator: ", ")
         return HStack(spacing: 10) {
             if let a = o.annee { Text(String(a)) }
             if film, let duree { Text(duree) } else if saisons > 0 { Text(saisons == 1 ? "1 saison" : "\(saisons) saisons") }
-            if !genres.isEmpty { Text(genres).lineLimit(1) }
             if let n = f?.fiche.note ?? o.note, n > 0 { Note(n: n) }
             ForEach(o.versions.etiquettes, id: \.self) { Etiquette(texte: $0) }
         }
@@ -178,7 +175,7 @@ private struct FicheOeuvre: View {
         let x = f?.fiche
         let v = modele.versionChoisie(Une.cle(genre, o.id), toutesVersions) ?? toutesVersions.first
         let lignes: [(String, String)] = [
-            ("Genre", x?.genres?.joined(separator: ", ") ?? ""), (film ? "Réalisation" : "Création", x?.realisation ?? ""),
+            ("Genre", (x?.genres ?? o.genres ?? []).joined(separator: ", ")), (film ? "Réalisation" : "Création", x?.realisation ?? ""),
             ("Avec", (f?.acteurs ?? []).isEmpty ? x?.avec ?? "" : ""), ("Version", v.map { [$0.description.langue, $0.description.image].filter { !$0.isEmpty }.joined(separator: ", ") } ?? ""),
         ].filter { !$0.1.isEmpty }
         if !lignes.isEmpty {

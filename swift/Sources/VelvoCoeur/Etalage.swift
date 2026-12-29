@@ -38,7 +38,7 @@ public struct Etalage: Sendable {
         places[g] = p
     }
 
-    /// Trois images par catégorie, différentes de celles des autres catégories du pays tant qu’il y en a ; puis trois par pays.
+    /// Trois images par catégorie, différentes de celles des autres catégories du pays tant qu’il y en a, et trois de rechange ; puis autant par pays.
     private mutating func illustrer(_ g: Genre) {
         let c = catalogue
         func image(_ i: Int) -> String? { g == .direct ? c.chaines[i].logo : g == .films ? c.films[i].affiche : c.series[i].affiche }
@@ -46,19 +46,19 @@ public struct Etalage: Sendable {
             var prises: Set<String> = []
             var siennes: [[String]] = []
             for k in r.categories {
-                var neuves: [String] = [], deja: [String] = []
+                var neuves: [String] = [], autres: [String] = []
                 for i in (contenus[k.id] ?? []).prefix(80) {
-                    guard let u = image(i) else { continue }
-                    if prises.insert(u).inserted { neuves.append(u) } else if !neuves.contains(u), !deja.contains(u) { deja.append(u) }
-                    if neuves.count == 3 { break }
+                    guard let u = image(i), !neuves.contains(u), !autres.contains(u) else { continue }
+                    if neuves.count < 3, prises.insert(u).inserted { neuves.append(u) } else if autres.count < 3 { autres.append(u) }
+                    if neuves.count == 3, autres.count == 3 { break }
                 }
-                let l = Array((neuves + deja).prefix(3))
+                let l = neuves + autres
                 illustrations[k.id] = l
                 siennes.append(l)
             }
             // Une par catégorie d’abord : le pays montre sa variété.
             var duPays: [String] = []
-            for n in 0..<3 { for l in siennes where n < l.count && duPays.count < 3 && !duPays.contains(l[n]) { duPays.append(l[n]) } }
+            for n in 0..<6 { for l in siennes where n < l.count && duPays.count < 6 && !duPays.contains(l[n]) { duPays.append(l[n]) } }
             illustrations["\(g.rawValue)/\(r.id)"] = duPays
         }
     }
@@ -68,7 +68,7 @@ public struct Etalage: Sendable {
     public func regions(_ g: Genre) -> [Region] { parGenre[g] ?? [] }
     public func rayon(_ g: Genre, _ id: String) -> RayonVu? { regions(g).lazy.flatMap(\.rayons).first { $0.id == id } }
     public func categorie(_ id: String) -> Categorie? { parCle[id] }
-    /// Jusqu’à trois logos, ou trois affiches.
+    /// Jusqu’à trois logos ou affiches, puis de quoi remplacer ceux qui seraient introuvables.
     public func images(_ categorie: String) -> [String] { illustrations[categorie] ?? [] }
     public func images(_ g: Genre, rayon: String) -> [String] { illustrations["\(g.rawValue)/\(rayon)"] ?? [] }
 

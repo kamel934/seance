@@ -41,6 +41,7 @@ struct Lecteur: View {
         }
         .onChange(of: s.media?.cle) { (sansSuite, glisse) = (false, nil); montrer() }
         .onChange(of: s.joue) { UIApplication.shared.isIdleTimerDisabled = s.joue; montrer() }
+        .onChange(of: s.phase) { retarder() }
         .onChange(of: panneau) { retarder() }
         .onChange(of: glisse) { retarder() }
         .sheet(isPresented: $televiseurs) { ChoixTele(media: s.media) }
@@ -48,6 +49,14 @@ struct Lecteur: View {
     }
 
     // MARK: Commandes visibles
+
+    private static let patience: Double = {
+        #if DEBUG
+        // Le robot des essais est lent : les commandes l’attendent.
+        if let s = ProcessInfo.processInfo.environment["VELVO_PATIENCE"].flatMap(Double.init) { return s }
+        #endif
+        return 4
+    }()
 
     private func montrer() {
         withAnimation(.easeOut(duration: 0.2)) { visibles = true }
@@ -57,9 +66,9 @@ struct Lecteur: View {
     private func retarder() {
         attente?.cancel()
         attente = Task {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(Self.patience))
             let s = modele.lecture.seance
-            if Task.isCancelled || panneau != nil || glisse != nil || televiseurs || !s.joue || s.phase == .panne { return }
+            if Task.isCancelled || panneau != nil || glisse != nil || televiseurs || !s.joue || s.phase != .lecture || UIAccessibility.isVoiceOverRunning { return }
             withAnimation(.easeIn(duration: 0.35)) { visibles = false }
         }
     }
@@ -178,7 +187,7 @@ private struct Commandes: View {
     private var haut: some View {
         let l = modele.lecture, s = l.seance
         return HStack(spacing: 14) {
-            BoutonRond(icone: "xmark", nom: "Fermer", taille: 46) { l.fermer() }
+            BoutonRond(icone: "xmark", nom: "Fermer", taille: 46, surImage: true) { l.fermer() }
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.media?.titre ?? "").font(.velvo(20, .demi)).lineLimit(1)
                 if let t = s.media?.sousTitre { Text(t).font(.velvo(15)).foregroundStyle(.white.opacity(0.8)).lineLimit(1) }
@@ -186,10 +195,10 @@ private struct Commandes: View {
             Spacer(minLength: 20)
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
-                    if s.phase == .lecture { BoutonRond(icone: "pip.enter", nom: "Petite fenêtre", taille: 46) { l.rapetisser() } }
-                    BoutonRond(icone: remplir ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", nom: remplir ? "Image entière" : "Remplir l’écran", taille: 46) { withAnimation(.smooth(duration: 0.3)) { remplir.toggle() }; toucher() }
-                    BoutonRond(icone: "airplay.video", nom: "Sur la télé", taille: 46) { televiseurs = true }
-                    BoutonRond(icone: "slider.horizontal.3", nom: "Réglages de la vidéo", taille: 46) { withAnimation(.snappy) { panneau = panneau == .reglages ? nil : .reglages } }
+                    if s.phase == .lecture { BoutonRond(icone: "pip.enter", nom: "Petite fenêtre", taille: 46, surImage: true) { l.rapetisser() } }
+                    BoutonRond(icone: remplir ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", nom: remplir ? "Image entière" : "Remplir l’écran", taille: 46, surImage: true) { withAnimation(.smooth(duration: 0.3)) { remplir.toggle() }; toucher() }
+                    BoutonRond(icone: "airplay.video", nom: "Sur la télé", taille: 46, surImage: true) { televiseurs = true }
+                    BoutonRond(icone: "slider.horizontal.3", nom: "Réglages de la vidéo", taille: 46, surImage: true) { withAnimation(.snappy) { panneau = panneau == .reglages ? nil : .reglages } }
                 }
             }
         }
@@ -202,13 +211,13 @@ private struct Commandes: View {
             Button { s.basculer(); toucher() } label: {
                 Image(systemName: s.phase == .fin ? "arrow.counterclockwise" : s.joue ? "pause.fill" : "play.fill").font(.system(size: 38, weight: .medium)).contentTransition(.symbolEffect(.replace)).frame(width: 88, height: 88).contentShape(.circle)
             }
-            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(s.joue ? "Pause" : "Lecture").opacity(s.phase == .chargement ? 0 : 1)
+            .buttonStyle(.plain).glassEffect(.surImage, in: .circle).accessibilityLabel(s.joue ? "Pause" : "Lecture").opacity(s.phase == .chargement ? 0 : 1)
             if s.enDirect { cote("forward.end.fill", "Chaîne suivante") { l.zapper(1) } } else { cote("goforward.10", "Avancer de 10 secondes") { s.sauter(10) } }
         }
     }
     private func cote(_ icone: String, _ nom: String, _ faire: @escaping () -> Void) -> some View {
         Button { faire(); toucher() } label: { Image(systemName: icone).font(.system(size: 27, weight: .medium)).frame(width: 62, height: 62).contentShape(.circle) }
-            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(nom)
+            .buttonStyle(.plain).glassEffect(.surImage, in: .circle).accessibilityLabel(nom)
     }
 
     // MARK: Film
@@ -261,7 +270,7 @@ private struct Commandes: View {
         .padding(.bottom, 6)
     }
     private func pilule(_ nom: String, _ icone: String, _ faire: @escaping () -> Void) -> some View {
-        Button { faire(); toucher() } label: { Label(nom, systemImage: icone).font(.velvo(17, .demi)).padding(.horizontal, 18).frame(height: 48).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).fixedSize()
+        Button { faire(); toucher() } label: { Label(nom, systemImage: icone).font(.velvo(17, .demi)).padding(.horizontal, 18).frame(height: 48).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.surImage, in: .capsule).fixedSize()
     }
 }
 

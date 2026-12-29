@@ -59,7 +59,10 @@ func fournisseurMondial() throws -> Catalogue {
     let france = try #require(e.rayon(.direct, "EU|france"))
     let logos = france.categories.compactMap { e.images($0.id).first }
     #expect(logos.count == 4 && Set(logos).count == 4)
-    #expect(Set(e.images(.direct, rayon: "EU|france")).count == 3)
+    // Trois à montrer, et de quoi remplacer celles qui manqueraient ; jamais deux fois la même.
+    let duPays = e.images(.direct, rayon: "EU|france")
+    #expect((3...6).contains(duPays.count) && Set(duPays).count == duPays.count)
+    for k in france.categories { #expect(Set(e.images(k.id)).count == e.images(k.id).count) }
     #expect(e.images("inconnue").isEmpty)
 }
 

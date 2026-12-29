@@ -71,7 +71,7 @@ struct EnContinu: View {
                     }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        if let p = pays?.rayon, !p.nom.isEmpty, let x = p.prefixe { Text(x).font(.velvo(26, .moyen)).foregroundStyle(Teinte.secondaire) }
+                        if let p = pays?.rayon, !p.nom.isEmpty, let x = p.prefixe { Text(x).font(.velvo(26, .gras)).foregroundStyle(.white.opacity(0.5)) }
                         Text(titre).font(.velvo(26, .gras)).lineLimit(1).minimumScaleFactor(0.7)
                         Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold)).foregroundStyle(Teinte.secondaire)
                     }

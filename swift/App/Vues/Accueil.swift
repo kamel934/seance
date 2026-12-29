@@ -37,7 +37,7 @@ struct Accueil: View {
         .scrollIndicators(.hidden)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 40 } action: { _, oui in withAnimation(.easeOut(duration: 0.2)) { descendu = oui } }
         .background(Teinte.fond)
-        .overlay(alignment: .top) { Color.clear.frame(height: 0).background(.ultraThinMaterial, ignoresSafeAreaEdges: .top).opacity(descendu ? 1 : 0).accessibilityHidden(true) }
+        .overlay(alignment: .top) { VoileHeure().opacity(descendu ? 1 : 0) }
         .toolbarVisibility(.hidden, for: .navigationBar).navigationTitle("Accueil")
         .refreshable { for s in modele.sources { await modele.actualiser(s).value } }
     }

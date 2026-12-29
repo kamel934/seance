@@ -33,7 +33,9 @@ import GoogleCast
         demarre = true
         let o = GCKCastOptions(discoveryCriteria: GCKDiscoveryCriteria(applicationID: kGCKDefaultMediaReceiverApplicationID))
         (o.disableDiscoveryAutostart, o.disableAnalyticsLogging, o.physicalVolumeButtonsWillControlDeviceVolume) = (true, true, true)
-        (o.suspendSessionsWhenBackgrounded, o.stopReceiverApplicationWhenEndingSession) = (false, true)
+        // iOS endort l’appli quand on la quitte : la liaison se met en pause avec elle, puis reprend, sans que la télé s’arrête.
+        (o.suspendSessionsWhenBackgrounded, o.stopReceiverApplicationWhenEndingSession) = (true, true)
+        o.startDiscoveryAfterFirstTapOnCastButton = false
         GCKCastContext.setSharedInstanceWith(o)
         sessions.add(self)
         GCKCastContext.sharedInstance().discoveryManager.add(self)

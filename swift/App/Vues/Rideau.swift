@@ -83,7 +83,7 @@ struct GrandV: View {
             satin(Self.pan1, [Color(red: 1, green: 0.6, blue: 0.66), Color(red: 0.94, green: 0.28, blue: 0.42), Color(red: 0.49, green: 0.04, blue: 0.2)], 0.35, .init(x: 0.09, y: 0), .init(x: 0.54, y: 1))
                 .offset(x: (gauche - 1) * taille * 0.42, y: (gauche - 1) * taille * 0.95).opacity(min(1, gauche * 1.6))
             satin(Self.pan2, [Color(red: 1, green: 0.89, blue: 0.84), Color(red: 1, green: 0.5, blue: 0.545), Color(red: 0.83, green: 0.12, blue: 0.33)], 0.4, .init(x: 0.95, y: 0), .init(x: 0.44, y: 1))
-                .shadow(color: .black.opacity(0.45), radius: taille * 0.05, x: -taille * 0.03, y: taille * 0.02)
+                .compositingGroup().shadow(color: .black.opacity(0.45), radius: taille * 0.05, x: -taille * 0.03, y: taille * 0.02)
                 .offset(x: (1 - droite) * taille * 0.42, y: (droite - 1) * taille * 0.95).opacity(min(1, droite * 1.6))
         }
         .frame(width: taille, height: taille * 0.88)

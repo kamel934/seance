@@ -83,12 +83,31 @@ struct Rien: View {
     }
 }
 
+extension Glass {
+    /// Posé sur une vidéo : assez sombre pour qu’une icône blanche se lise même devant un ciel clair.
+    static var surImage: Glass { .regular.tint(.black.opacity(0.42)).interactive() }
+}
+
+/// Ce qui passe sous l’heure et la batterie s’efface en douceur.
+struct VoileHeure: View {
+    var body: some View {
+        Color.clear.frame(height: 24)
+            .background {
+                Rectangle().fill(.ultraThinMaterial).overlay { Teinte.fond.opacity(0.55) }
+                    .mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.62), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+                    .ignoresSafeArea(edges: .top)
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 struct BoutonRond: View {
     let icone: String, nom: String
     var taille: CGFloat = 44
+    var surImage = false
     let action: () -> Void
     var body: some View {
         Button(action: action) { Image(systemName: icone).font(.system(size: taille * 0.42, weight: .medium)).frame(width: taille, height: taille).contentShape(.circle) }
-            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(nom)
+            .buttonStyle(.plain).glassEffect(surImage ? .surImage : .regular.tint(.white.opacity(0.08)).interactive(), in: .circle).accessibilityLabel(nom)
     }
 }

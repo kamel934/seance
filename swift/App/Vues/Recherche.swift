@@ -96,7 +96,7 @@ struct Recherche: View {
                 ForEach(r.categories) { k in
                     Button { garder(); navigation.ouvrir(k) } label: {
                         HStack(spacing: 14) {
-                            TuileLogo(adresse: modele.etalage.images(k.id).first, nom: k.court, largeur: 72, hauteur: 46, rayon: 11)
+                            ImageCategorie(genre: k.genre, images: modele.etalage.images(k.id), nom: k.court, largeur: 88, hauteur: 50, rayon: 12)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(k.court.isEmpty ? k.nom : k.court).font(.velvo(17, .demi)).lineLimit(1)
                                 Text([[k.prefixe, k.nomRayon.isEmpty ? nil : k.nomRayon].compactMap { $0 }.joined(separator: " "), k.genre.compter(k.nombre)].filter { !$0.isEmpty }.joined(separator: ", ")).font(.velvo(15)).foregroundStyle(Teinte.secondaire).lineLimit(1)

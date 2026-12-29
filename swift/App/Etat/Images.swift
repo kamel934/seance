@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import Synchronization
 import UIKit
 import VelvoCoeur
 
@@ -34,6 +35,13 @@ nonisolated final class Images: Sendable {
         return URLSession(configuration: c)
     }()
 
+    /// Les adresses qui ne mènent à rien, et jusqu’à quand ne pas y retourner.
+    private let absentes = Mutex<[String: Date]>([:])
+    func absente(_ u: String) -> Bool { absentes.withLock { ($0[u] ?? .distantPast) > Date() } }
+    /// Le site de l’image n’existe plus.
+    private static let perdu: Set<URLError.Code> = [.cannotFindHost, .cannotConnectToHost, .unsupportedURL, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate]
+    private func oublier(_ u: String) { absentes.withLock { $0[u] = Date().addingTimeInterval(1800) } }
+
     private func cle(_ u: String, _ pixels: CGFloat, _ logo: Bool) -> NSString { "\(logo ? "L" : "")\(Int(pixels))|\(u)" as NSString }
 
     func enMemoire(_ u: String, _ pixels: CGFloat, logo: Bool) -> ImagePrete? { memoire.object(forKey: cle(u, pixels, logo)) }
@@ -42,19 +50,34 @@ nonisolated final class Images: Sendable {
     @concurrent func charger(_ u: String, _ pixels: CGFloat, logo: Bool) async -> ImagePrete? {
         let k = cle(u, pixels, logo)
         if let i = memoire.object(forKey: k) { return i }
+        if absente(u) { return nil }
         guard let url = URL(string: u) ?? u.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap(URL.init) else { return nil }
         let donnees: Data
         if url.isFileURL { donnees = (try? Data(contentsOf: url)) ?? Data() } else {
             let q = URLRequest(url: url)
             if let d = disque.cachedResponse(for: q)?.data { donnees = d } else {
-                guard let (d, r) = try? await session.data(for: q), (r as? HTTPURLResponse)?.statusCode == 200, !d.isEmpty else { return nil }
-                donnees = d
+                do {
+                    let (d, r) = try await session.data(for: q)
+                    let code = (r as? HTTPURLResponse)?.statusCode ?? 0
+                    guard code == 200, !d.isEmpty else {
+                        // Un serveur débordé aura une autre chance ; une image retirée, non.
+                        if code == 200 || (400..<500).contains(code) && code != 408 && code != 429 { oublier(u) }
+                        return nil
+                    }
+                    donnees = d
+                } catch {
+                    if let e = error as? URLError, Self.perdu.contains(e.code) { oublier(u) }
+                    return nil
+                }
                 // Gardée quoi qu’en dise le serveur : beaucoup de fournisseurs interdisent tout cache par erreur.
-                if let garde = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Cache-Control": "max-age=15552000"]) { disque.storeCachedResponse(CachedURLResponse(response: garde, data: d), for: q) }
+                if let garde = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Cache-Control": "max-age=15552000"]) { disque.storeCachedResponse(CachedURLResponse(response: garde, data: donnees), for: q) }
             }
         }
         if Task.isCancelled { return nil }
-        guard let cg = reduire(donnees, pixels) else { return nil }
+        guard let cg = reduire(donnees, pixels) else {
+            oublier(u)
+            return nil
+        }
         let points = points(cg)
         let i = ImagePrete(UIImage(cgImage: cg), logo ? fond(points) : nil, logo ? nil : teinte(points).map { UIColor(hue: $0.teinte, saturation: min(0.62, $0.saturation), brightness: 0.3, alpha: 1) })
         memoire.setObject(i, forKey: k, cost: cg.bytesPerRow * cg.height)
@@ -131,6 +154,8 @@ struct ImageReseau<V: View>: View {
     /// Plus grand côté, en points.
     let cote: CGFloat
     var logo = false
+    /// Quand il n’y a rien à cette adresse.
+    var sinon: (() -> Void)?
     @ViewBuilder let contenu: (ImagePrete?) -> V
     @Environment(\.displayScale) private var echelle
     @State private var prete: (adresse: String, image: ImagePrete)?
@@ -140,8 +165,10 @@ struct ImageReseau<V: View>: View {
         contenu(la)
             .animation(.easeOut(duration: 0.18), value: la == nil)
             .task(id: adresse) {
-                guard let adresse, prete?.adresse != adresse, let i = await Images.partage.charger(adresse, cote * echelle, logo: logo), !Task.isCancelled else { return }
-                prete = (adresse, i)
+                guard let adresse, prete?.adresse != adresse else { return }
+                let i = await Images.partage.charger(adresse, cote * echelle, logo: logo)
+                if Task.isCancelled { return }
+                if let i { prete = (adresse, i) } else if Images.partage.absente(adresse) { sinon?() }
             }
     }
 }
@@ -153,9 +180,10 @@ struct TuileLogo: View {
     var largeur: CGFloat = 96
     var hauteur: CGFloat = 60
     var rayon: CGFloat = 14
+    var sinon: (() -> Void)?
 
     var body: some View {
-        ImageReseau(adresse: adresse, cote: largeur, logo: true) { i in
+        ImageReseau(adresse: adresse, cote: largeur, logo: true, sinon: sinon) { i in
             ZStack {
                 if let i {
                     if let f = i.fond { LinearGradient(colors: [Color(f.haut), Color(f.bas)], startPoint: .top, endPoint: .bottom) } else { Teinte.surface }
@@ -167,6 +195,32 @@ struct TuileLogo: View {
             }
         }
         .frame(width: largeur, height: hauteur).clipShape(.rect(cornerRadius: rayon)).accessibilityHidden(true)
+    }
+}
+
+/// Ce qui fait reconnaître une catégorie : le logo d’une de ses chaînes, ou trois affiches d’un seul tenant. Une image introuvable laisse sa place à la suivante.
+struct ImageCategorie: View {
+    let genre: Genre
+    let images: [String]
+    let nom: String
+    let largeur: CGFloat, hauteur: CGFloat
+    var rayon: CGFloat = 13
+    @State private var perdues: Set<String> = []
+
+    var body: some View {
+        let l = images.map { genre == .direct ? $0 : aLaTaille($0, .vignette) }.filter { !perdues.contains($0) && !Images.partage.absente($0) }
+        if genre == .direct || l.isEmpty {
+            TuileLogo(adresse: l.first, nom: nom, largeur: largeur, hauteur: hauteur, rayon: rayon) { if let u = l.first { perdues.insert(u) } }
+        } else {
+            HStack(spacing: 2) {
+                ForEach(l.prefix(3), id: \.self) { u in
+                    ImageReseau(adresse: u, cote: hauteur * 1.5, sinon: { perdues.insert(u) }) { i in
+                        Teinte.surface.overlay { if let i { Image(uiImage: i.image).resizable().scaledToFill() } }.clipped()
+                    }
+                }
+            }
+            .frame(width: largeur, height: hauteur).clipShape(.rect(cornerRadius: rayon)).accessibilityHidden(true)
+        }
     }
 }
 

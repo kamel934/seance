@@ -204,7 +204,7 @@ struct FormulaireSource: View {
                         champ("Identifiant", $utilisateur, "Obligatoire")
                         HStack {
                             LabeledContent("Mot de passe") {
-                                Group { if clair { TextField("Obligatoire", text: $motDePasse) } else { SecureField("Obligatoire", text: $motDePasse) } }
+                                Group { if clair { TextField("Obligatoire", text: $motDePasse) } else { SecureField("Obligatoire", text: $motDePasse).textContentType(.oneTimeCode) } }
                                     .multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled()
                             }
                             Button(clair ? "Cacher" : "Afficher", systemImage: clair ? "eye.slash" : "eye") { clair.toggle() }.labelStyle(.iconOnly).buttonStyle(.plain).frame(width: 40, height: 40)

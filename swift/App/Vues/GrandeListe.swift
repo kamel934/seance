@@ -96,7 +96,10 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
         }
 
         private func poser() {
-            guard let d = depart else { return }
+            guard let d = depart else {
+                if vue.defilement.repere == nil { DispatchQueue.main.async { [weak self] in if let t = self?.table { self?.suivre(t) } } }
+                return
+            }
             if d.jusque == .distantFuture { depart = (d.tranche, Date().addingTimeInterval(0.8)) } else if Date() > d.jusque { return depart = nil }
             sauter(nil, d.tranche, false)
         }

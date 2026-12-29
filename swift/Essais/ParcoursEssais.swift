@@ -12,6 +12,8 @@ import XCTest
     private func ouvrir(remise: Bool = false) {
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+        // Le robot est lent : les commandes du lecteur l’attendent.
+        a.launchEnvironment["VELVO_PATIENCE"] = "60"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
         a.launch()
     }
@@ -37,6 +39,30 @@ import XCTest
     }
     private func onglet(_ nom: String) { toucher(a.tabBars.buttons[nom].firstMatch, "onglet \(nom)", 20) }
     private func point(_ x: Double, _ y: Double) -> XCUICoordinate { a.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+    private var video: XCUIElement { a.descendants(matching: .any)["video"].firstMatch }
+    private func retour(ligne: UInt = #line) {
+        toucher(a.navigationBars.buttons["BackButton"].firstMatch, "retour", 6, ligne: ligne)
+        attendre(1)
+    }
+    private func commandes(ligne: UInt = #line) {
+        if a.buttons["Fermer"].firstMatch.exists { return }
+        toucher(video, "vidéo", ligne: ligne)
+        attendre(0.6)
+    }
+    private func fermerLecteur(ligne: UInt = #line) {
+        commandes(ligne: ligne)
+        toucher(a.buttons["Fermer"].firstMatch, "fermer le lecteur", ligne: ligne)
+        attendre(1.5)
+        XCTAssertFalse(video.exists, "le lecteur reste ouvert", line: ligne)
+    }
+    /// Fait défiler sans élan jusqu’à ce que l’élément soit bien en vue, loin de la barre du bas.
+    private func descendre(vers e: XCUIElement) {
+        for _ in 0..<7 {
+            if e.exists, e.frame.midY > 130, e.frame.midY < a.frame.height * 0.72 { return }
+            point(0.5, 0.72).press(forDuration: 0.02, thenDragTo: point(0.5, 0.38), withVelocity: 700, thenHoldForDuration: 0.15)
+            attendre(0.6)
+        }
+    }
     private func accueilPret(ligne: UInt = #line) { XCTAssertTrue(a.tabBars.buttons["Direct"].firstMatch.waitForExistence(timeout: 60), "l’accueil n’arrive pas", line: ligne) }
 
     // MARK: Connexion
@@ -116,7 +142,7 @@ import XCTest
             toucher(a.buttons["Effacer"].firstMatch, "effacer")
             champ.typeText("\n")
         }
-        toucher(bouton("Generales FHD"), "catégorie")
+        toucher(bouton("Generales"), "catégorie")
         photo("15-chaines", apres: 3)
         // Le pouce sur le bord : la photo se prend pendant le geste.
         let regle = a.descendants(matching: .any)["regle"].firstMatch
@@ -130,27 +156,26 @@ import XCTest
     func test5Lecteur() {
         ouvrir()
         onglet("Direct")
-        toucher(bouton("Generales FHD"), "catégorie", 20)
+        toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
         toucher(bouton("Une"), "chaîne")
         photo("20-lecteur", apres: 5)
-        let video = a.descendants(matching: .any)["video"].firstMatch
-        attendre(3)
-        photo("21-lecteur-seul", apres: 0.5)
-        if video.waitForExistence(timeout: 5) { video.tap() }
+        toucher(video, "vidéo")
+        photo("21-lecteur-seul", apres: 1)
+        toucher(video, "vidéo")
         photo("22-lecteur-commandes", apres: 0.8)
         if toucher(a.buttons["Chaînes"].firstMatch, "liste des chaînes") {
             photo("23-lecteur-chaines", apres: 2)
             point(0.85, 0.5).tap()
             attendre(0.8)
         }
-        if !a.buttons["Réglages de la vidéo"].exists { video.tap() }
+        commandes()
         if toucher(a.buttons["Réglages de la vidéo"].firstMatch, "réglages de la vidéo") {
             photo("24-lecteur-reglages", apres: 1.2)
             point(0.2, 0.5).tap()
             attendre(0.6)
         }
-        if !a.buttons["Sur la télé"].exists { video.tap() }
+        commandes()
         if toucher(a.buttons["Sur la télé"].firstMatch, "sur la télé") {
             photo("25-sur-la-tele", apres: 1.5)
             toucher(a.navigationBars.buttons["Fermer"].firstMatch, "fermer la feuille")
@@ -158,9 +183,8 @@ import XCTest
         }
         point(0.5, 0.7).press(forDuration: 0.05, thenDragTo: point(0.5, 0.2))
         photo("26-lecteur-chaine-suivante", apres: 4)
-        if !a.buttons["Fermer"].exists { video.tap() }
-        toucher(a.buttons["Fermer"].firstMatch, "fermer")
-        photo("27-retour-debout", apres: 2)
+        fermerLecteur()
+        photo("27-retour-debout", apres: 1)
         XCTAssertLessThan(a.frame.width, a.frame.height, "l’appli reste couchée après le lecteur")
     }
 
@@ -170,12 +194,16 @@ import XCTest
         ouvrir()
         onglet("Films")
         photo("30-films", apres: 3)
-        toucher(bouton("Nouveautes 2026"), "catégorie de films")
+        toucher(bouton("En 4K"), "catégorie de films")
         photo("31-films-liste", apres: 3)
-        toucher(bouton("Rue des Lampions"), "un film", 5)
-        photo("32-film-simple", apres: 3)
-        a.navigationBars.buttons.firstMatch.tap()
-        attendre(1)
+        if toucher(bouton("Rue des Lampions"), "un film", 5) {
+            photo("32-film-simple", apres: 3)
+            retour()
+        }
+        onglet("Séries")
+        photo("38-series", apres: 2.5)
+        toucher(a.tables.firstMatch.cells.element(boundBy: 1).buttons.firstMatch, "catégorie de séries")
+        photo("39-series-liste", apres: 2.5)
         onglet("Recherche")
         let champ = a.searchFields.firstMatch
         if toucher(champ, "champ de recherche") {
@@ -211,14 +239,16 @@ import XCTest
         point(0.85, 0.5).doubleTap()
         photo("44-film-saut", apres: 0.15)
         attendre(2)
-        let video = a.descendants(matching: .any)["video"].firstMatch
-        if !a.buttons["Fermer"].exists { video.tap() }
+        commandes()
         photo("45-film-commandes", apres: 0.8)
-        if !a.buttons["Fermer"].exists { video.tap() }
-        toucher(a.buttons["Fermer"].firstMatch, "fermer")
-        photo("46-film-reprendre", apres: 2)
+        fermerLecteur()
+        photo("46-film-reprendre", apres: 1)
         onglet("Accueil")
         photo("47-accueil-reprendre", apres: 3)
+        let garde = a.buttons["Sur l’iPhone"].firstMatch
+        descendre(vers: garde)
+        photo("48-accueil-telecharges", apres: 0.8)
+        if toucher(garde, "sur l’iPhone") { photo("49-telechargements", apres: 1.5) }
     }
 
     // MARK: Le reste
@@ -230,18 +260,62 @@ import XCTest
         photo("50-reglages", apres: 1.5)
         a.swipeUp()
         photo("51-reglages-bas", apres: 1.2)
-        a.navigationBars.buttons.firstMatch.tap()
-        attendre(1)
-        for _ in 0..<6 where !a.buttons["Ce soir"].exists { a.swipeUp(velocity: .slow) }
-        if toucher(a.buttons["Ce soir"].firstMatch, "ce soir") {
+        retour()
+        let soir = a.buttons["Ce soir"].firstMatch
+        descendre(vers: soir)
+        if toucher(soir, "ce soir") {
             photo("52-ce-soir", apres: 4)
-            a.navigationBars.buttons.firstMatch.tap()
+            retour()
         }
         onglet("Direct")
-        toucher(bouton("Generales FHD"), "catégorie")
+        toucher(bouton("Generales"), "catégorie")
         attendre(2)
         bouton("Une").press(forDuration: 1.2)
         photo("53-chaine-menu", apres: 0.8)
-        if toucher(a.buttons["Programme"].firstMatch, "programme") { photo("54-chaine-programme", apres: 3) }
+        if toucher(a.buttons["Programme"].firstMatch, "programme") {
+            photo("54-chaine-programme", apres: 3)
+            retour()
+        }
+        toucher(a.buttons["Ajouter à mes chaînes"].firstMatch, "cœur d’une chaîne")
+        attendre(0.6)
+        photo("55-chaine-aimee", apres: 0.4)
+        if toucher(a.navigationBars.buttons["Mes chaînes"].firstMatch, "mes chaînes") { photo("56-mes-chaines", apres: 2) }
+    }
+
+    // MARK: Démonstration
+
+    private func moment(_ nom: String) { Self.ranger(Data("\(Date().timeIntervalSince1970)".utf8), "moment-\(nom)-arbre") }
+    /// Un glissé lent, comme un vrai pouce.
+    private func doux(_ de: Double, _ a: Double, x: Double = 0.4, vitesse: CGFloat = 420) {
+        point(x, de).press(forDuration: 0.02, thenDragTo: point(x, a), withVelocity: XCUIGestureVelocity(vitesse), thenHoldForDuration: 0.05)
+        attendre(0.7)
+    }
+
+    /// Une visite d’une trentaine de secondes, filmée : l’accueil, l’Annuaire, puis la liste en continu.
+    func test9Demo() {
+        ouvrir()
+        accueilPret()
+        attendre(3)
+        moment("debut")
+        attendre(1.6)
+        doux(0.75, 0.3)
+        onglet("Direct")
+        attendre(1.4)
+        doux(0.8, 0.4)
+        toucher(a.buttons["EU"].firstMatch, "pastille EU")
+        attendre(0.9)
+        toucher(bouton("Belgium"), "Belgique")
+        attendre(1.3)
+        toucher(a.buttons["France"].firstMatch, "pastille France")
+        attendre(0.8)
+        toucher(bouton("Generales"), "catégorie")
+        attendre(1.6)
+        let regle = a.descendants(matching: .any)["regle"].firstMatch
+        if regle.waitForExistence(timeout: 5) {
+            regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).press(forDuration: 0.4, thenDragTo: regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)), withVelocity: 95, thenHoldForDuration: 1.2)
+        }
+        attendre(1.4)
+        doux(0.75, 0.35)
+        moment("fin")
     }
 }

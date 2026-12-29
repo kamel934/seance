@@ -209,13 +209,9 @@ struct CarteCategorie: View {
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        let images = modele.etalage.images(k.id)
         Button { navigation.ouvrir(k) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                if k.genre == .direct { TuileLogo(adresse: images.first, nom: k.court, largeur: 156, hauteur: 96, rayon: 14) } else {
-                    HStack(spacing: 3) { ForEach(0..<3, id: \.self) { i in Fond(adresse: images.indices.contains(i) ? images[i] : nil, taille: .vignette, cote: 120).background(Teinte.surface) } }
-                        .frame(width: 156, height: 96).clipShape(.rect(cornerRadius: 14))
-                }
+                ImageCategorie(genre: k.genre, images: modele.etalage.images(k.id), nom: k.court, largeur: 156, hauteur: 96, rayon: 14)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(k.court.isEmpty ? k.nom : k.court).font(.velvo(16, .demi)).lineLimit(1)
                     Text([k.nomRayon.isEmpty ? k.prefixe : k.nomRayon, k.genre.compter(k.nombre)].compactMap { $0 }.joined(separator: ", ")).font(.velvo(14)).foregroundStyle(Teinte.secondaire).lineLimit(1)
