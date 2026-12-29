@@ -7,11 +7,8 @@ private let jours = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendred
 private let mois = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 
 public enum Temps {
-    /// « 20 h 47 », « 21 h »
-    public static func heure(_ d: Date, _ c: Calendar = .current) -> String {
-        let m = c.component(.minute, from: d)
-        return "\(c.component(.hour, from: d))\(espace)h" + (m > 0 ? espace + deux(m) : "")
-    }
+    /// « 20:47 », comme l’horloge de l’iPhone : « 2 h 45 » à côté d’une barre se lirait comme une durée.
+    public static func heure(_ d: Date, _ c: Calendar = .current) -> String { "\(deux(c.component(.hour, from: d))):\(deux(c.component(.minute, from: d)))" }
 
     /// « 2 h 14 », « 52 min », à partir de secondes.
     public static func duree(_ s: Double) -> String {
@@ -61,7 +58,7 @@ public enum Temps {
         }
     }
 
-    /// « En ce moment, jusqu’à 22 h 50 », « Ce soir à 21 h 10 », « Demain à 20 h 50 »
+    /// « En ce moment, jusqu’à 22:50 », « Ce soir à 21:10 », « Demain à 20:50 »
     public static func quand(_ debut: Date, _ fin: Date, maintenant: Date = Date(), _ c: Calendar = .current) -> String {
         if debut <= maintenant, fin > maintenant { return "En ce moment, jusqu’à \(heure(fin, c))" }
         let h = c.component(.hour, from: debut)

@@ -154,16 +154,20 @@ nonisolated struct Vitrine: Sendable {
                 suivi[s.id] = SuiviSource()
                 let d = dossier(s.id)
                 Task.detached(priority: .utility) { try? garder(c, dans: d) }
-                if let client = ClientXtream(s.acces), let compte = try? await client.connecter(), let i = sources.firstIndex(where: { $0.id == s.id }) {
-                    (sources[i].fin, sources[i].connexions, sources[i].hls) = (compte.fin, compte.connexions, compte.hls)
-                    garderSources()
-                }
+                Task { await relireLeCompte(s) }
             } catch {
                 if !Task.isCancelled { suivi[s.id] = SuiviSource(erreur: error.localizedDescription) }
             }
         }
         travaux[s.id] = t
         return t
+    }
+
+    /// La date de fin et le nombre d’écrans ont pu changer depuis la dernière fois.
+    private func relireLeCompte(_ s: Source) async {
+        guard let client = ClientXtream(s.acces), let compte = try? await client.connecter(), let i = sources.firstIndex(where: { $0.id == s.id }) else { return }
+        (sources[i].fin, sources[i].connexions, sources[i].hls) = (compte.fin, compte.connexions, compte.hls)
+        garderSources()
     }
 
     /// Un réglage a changé : le catalogue affiché est à refaire.

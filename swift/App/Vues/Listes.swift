@@ -262,9 +262,9 @@ struct PageTelechargements: View {
             if l.isEmpty { Rien(icone: "arrow.down.to.line", titre: "Rien sur l’iPhone", detail: "Télécharge un film ou un épisode depuis sa fiche : il se regarde ensuite sans connexion.").frame(maxHeight: .infinity) } else {
                 List {
                     Section { ForEach(l) { LigneTelechargement(t: $0) }.onDelete { i in for c in i.map({ l[$0].cle }) { modele.telechargements.file.retirer(c) } } } footer: {
-                        Text("\(Temps.octets(l.reduce(0) { $0 + $1.recu })) utilisés, \(Temps.octets(modele.telechargements.magasin.libre())) libres").font(.velvo(14))
+                        Text("\(Temps.octets(l.reduce(0) { $0 + $1.recu })) utilisés, \(Temps.octets(modele.telechargements.magasin.libre())) libres").font(.velvo(14)).foregroundStyle(Teinte.secondaire)
                     }
-                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: marge, bottom: 8, trailing: 8))
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: marge, bottom: 8, trailing: 8)).listRowSeparator(.hidden).listSectionSeparator(.hidden)
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
             }

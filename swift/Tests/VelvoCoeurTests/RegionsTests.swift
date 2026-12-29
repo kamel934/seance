@@ -80,6 +80,18 @@ func fournisseurMondial() throws -> Catalogue {
     #expect(e.chaine(c.id) == c && e.chaine("rien") == nil)
 }
 
+@Test func lesTitresProchesRestentDansLePaysDuFilm() throws {
+    let c = try fournisseurMondial()
+    let action = try #require(c.categories.first { $0.prefixe == "FR" && $0.court == "Action" })
+    let film = try #require(c.films.first { $0.categories.contains(action.id) })
+    let r = proches(de: film, dans: c.films, categories: c.categories.filter { $0.genre == .films })
+    #expect(r.memeGenre && r.titres.count == 2)
+    #expect(r.titres.allSatisfy { $0.id != film.id && $0.categories.contains(action.id) })
+    // Son genre vient de sa fiche : il élargit la recherche, toujours dans le même pays.
+    let aussi = proches(de: film, dans: c.films, categories: c.categories.filter { $0.genre == .films }, genres: ["Drame"])
+    #expect(aussi.titres.count == 5 && aussi.titres.allSatisfy { x in x.categories.allSatisfy { $0.contains("FR|") } })
+}
+
 @Test func leCatalogueRevientIntactDeLIPhone() throws {
     let c = try fournisseurMondial()
     let dossier = FileManager.default.temporaryDirectory.appending(path: "velvo-\(UUID().uuidString)", directoryHint: .isDirectory)

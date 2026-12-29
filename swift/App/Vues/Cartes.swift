@@ -67,7 +67,7 @@ struct CaseOeuvre: View {
                     if let a = u.oeuvre.annee { Text(String(a)) }
                     if let n = u.oeuvre.note, n > 0 { Note(n: n) }
                 }
-                .font(.velvo(14)).foregroundStyle(Teinte.secondaire).frame(minHeight: 18)
+                .font(.velvo(14)).foregroundStyle(Teinte.secondaire).fixedSize().frame(minHeight: 18, alignment: .leading)
             }
             .frame(width: largeur, alignment: .leading)
         }

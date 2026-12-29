@@ -110,8 +110,12 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
             if avant.defilement !== v.defilement { suivreLesOrdres() }
             poserTete(t)
             if avant.tranches != v.tranches { remplir(anime: anime) }
-            // Un titre collé garde sinon ce qu’il montrait à son arrivée.
-            for s in vue.tranches.indices { if let h = t.headerView(forSection: s) { habiller(h, s) } }
+            // Un titre collé garde sinon ce qu’il montrait à son arrivée, même quand sa tranche n’en a plus.
+            for s in vue.tranches.indices {
+                guard let h = t.headerView(forSection: s) else { continue }
+                h.isHidden = hauteurCollee(s) < 1
+                if !h.isHidden { habiller(h, s) }
+            }
         }
 
         private func poserTete(_ t: UITableView) {
@@ -164,7 +168,8 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
             let haut = t.contentOffset.y + t.adjustedContentInset.top
             // Sous le titre collé : c’est la première ligne que l’on voit vraiment.
             let section = t.indexPathForRow(at: CGPoint(x: 10, y: haut + 1))?.section ?? 0
-            let ip = t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 6)) ?? t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 60))
+            // Tout en haut, on ne voit encore que l’en-tête de la page : c’est la première ligne qui compte.
+            let ip = t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 6)) ?? t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 60)) ?? (haut <= t.rect(forSection: 0).minY ? IndexPath(row: 0, section: 0) : nil)
             guard let ip, vue.tranches.indices.contains(ip.section), vue.tranches[ip.section].lignes.indices.contains(ip.row) else { return }
             let r = vue.repere(vue.tranches[ip.section].lignes[ip.row])
             if vue.defilement.repere != r { vue.defilement.repere = r }
@@ -184,7 +189,10 @@ struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIV
             guard vue.tranches.indices.contains(s), hauteurCollee(s) > 1 else { return nil }
             let h = t.dequeueReusableHeaderFooterView(withIdentifier: "titre")
             h?.backgroundConfiguration = .clear()
-            if let h { habiller(h, s) }
+            if let h {
+                (h.isHidden, h.clipsToBounds) = (false, true)
+                habiller(h, s)
+            }
             return h
         }
         private func habiller(_ h: UITableViewHeaderFooterView, _ s: Int) {

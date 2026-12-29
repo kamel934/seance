@@ -160,7 +160,7 @@ extension Fiche {
 // MARK: - Images
 
 private let imageTmdb = Motif(#"^(https?://[^/]*tmdb\.org/t/p/)[^/]+(/.+)$"#, sansCasse: true)
-public enum Taille: String, Sendable { case vignette = "w300", affiche = "w500", fond = "w1280", plein = "original" }
+public enum Taille: String, Sendable { case vignette = "w300", affiche = "w500", fond = "w1280" }
 /// Beaucoup de fournisseurs renvoient vers les images de TMDB, qui existent en plusieurs tailles.
 public func aLaTaille(_ adresse: String, _ t: Taille) -> String {
     guard let m = imageTmdb.premier(adresse) else { return adresse }

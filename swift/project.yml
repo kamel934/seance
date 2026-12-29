@@ -35,6 +35,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: { UIColorName: Fond }
         UIUserInterfaceStyle: Dark
+        # Autorise les 120 images par seconde des iPhone Pro, animations comprises.
+        CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIAppFonts: [InstrumentSans_400Regular.ttf, InstrumentSans_500Medium.ttf, InstrumentSans_600SemiBold.ttf, InstrumentSans_700Bold.ttf]

@@ -100,9 +100,11 @@ struct Onglets: View {
             Tab(value: Onglet.series) { pile(.series) { Annuaire(genre: .series) } } label: { repere("Séries", "rectangle.stack") }
             Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Recherche() } }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(.never)
         .modifier(BarreTele())
         .environment(navigation)
+        // Ces pages se regardent debout : pendant que le lecteur est couché, elles ne changent pas de mise en page.
+        .environment(\.horizontalSizeClass, .compact).environment(\.verticalSizeClass, .regular)
         .fullScreenCover(isPresented: $lecture.pleinEcran) { Lecteur().environment(modele).font(.velvo(17)) }
         .sheet(isPresented: $lecture.telecommande) { Telecommande().environment(modele).font(.velvo(17)) }
         .alert("Les notifications sont coupées", isPresented: $rappels.refuse) {

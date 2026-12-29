@@ -134,7 +134,9 @@ private struct RangeeSoir: View {
 }
 
 /// Cinq affiches en grand, entières ; la page prend la couleur de celle que l’on regarde.
-private struct Vedette: View {
+struct Vedette: View {
+    /// Le plus grand côté de l’affiche, un peu au-dessus de sa taille.
+    static let cote: CGFloat = 640
     let titres: [Une]
     @Binding var couleur: Color
     @State private var ici: String?
@@ -175,7 +177,7 @@ private struct Vedette: View {
         Button { navigation.aller(.oeuvre(u.genre, u.oeuvre.id)) } label: {
             ZStack {
                 Affiche(adresse: u.oeuvre.affiche, titre: u.oeuvre.titre, largeur: largeur, rayon: 22)
-                Fond(adresse: u.oeuvre.affiche, taille: .plein, cote: 640).frame(width: largeur, height: largeur * 1.5).clipShape(.rect(cornerRadius: 22))
+                Fond(adresse: u.oeuvre.affiche, cote: Self.cote).frame(width: largeur, height: largeur * 1.5).clipShape(.rect(cornerRadius: 22))
             }
             .shadow(color: .black.opacity(0.4), radius: 26, y: 16)
         }

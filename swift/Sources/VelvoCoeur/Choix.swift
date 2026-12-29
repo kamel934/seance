@@ -42,11 +42,12 @@ public func aLaUne(films: [Oeuvre], series: [Oeuvre], annee: Int) -> [Une] {
 private let motsGenres = Motif(#"\b(?:action|aventur|adventur|animation|anime|arts martiaux|biograph|biopic|comed|crim|docu|dram|enfant|epouvante|espion|famil|fantas|guerre|histoire|histor|horr|humour|kids|manga|music|myster|noel|polar|polic|roman|science fiction|sci fi|sf\b|sport|suspense|thriller|war\b|western)"#)
 private func genresDe(_ nom: String) -> [String] { motsGenres.tous(plat(nom)).map(\.tout) }
 
-/// Des titres du même genre ou, quand le genre est inconnu, simplement rangés au même endroit.
+/// Des titres du même genre et du même pays ou, quand le genre est inconnu, simplement rangés au même endroit.
 public func proches(de ouvert: Oeuvre, dans l: [Oeuvre], categories: [Categorie], genres: [String] = [], combien: Int = 12) -> (memeGenre: Bool, titres: [Oeuvre]) {
-    let siens = Set((categories.filter { ouvert.categories.contains($0.id) }.map(\.nom) + genres).flatMap(genresDe))
+    let ici = categories.filter { ouvert.categories.contains($0.id) }
+    let siens = Set((ici.map(\.nom) + genres).flatMap(genresDe)), rayons = Set(ici.map(\.rayon))
     var points: [String: Int] = [:]
-    for k in categories {
+    for k in categories where rayons.contains(k.rayon) {
         let communs = genresDe(k.nom).filter(siens.contains).count
         if communs > 0 { points[k.id] = communs }
     }

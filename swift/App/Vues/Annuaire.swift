@@ -69,7 +69,7 @@ struct Annuaire: View {
         ZStack {
             if regions.isEmpty { vide } else {
                 GrandeListe(
-                    tranches: [Tranche(id: cherchee.isEmpty ? "tout" : "resultats", lignes: cherchee.isEmpty ? tout(autres, maison) : resultats(regions))],
+                    tranches: [Tranche(id: cherchee.isEmpty ? "tout" : "resultats", lignes: cherchee.isEmpty ? tout(autres, maison) : resultats(regions, maison))],
                     defilement: defilement, tete: (AnyView(tete), agrandi(130)),
                     hauteur: { l in
                         switch l {
@@ -126,8 +126,10 @@ struct Annuaire: View {
         CategorieVue(categorie: k, bloc: bloc, epinglee: modele.prefs.epinglees.contains(k.id), images: modele.etalage.images(k.id), derniere: derniere, avecPays: avecPays)
     }
 
-    private func resultats(_ regions: [Region]) -> [LigneAnnuaire] {
-        let l = modele.chercheur.chercher(cherchee, dans: regions.rayons.flatMap(\.categories))
+    /// Le pays de l’utilisateur d’abord, puis les autres dans l’ordre du fournisseur.
+    private func resultats(_ regions: [Region], _ maison: RayonVu?) -> [LigneAnnuaire] {
+        let siennes = maison.map(modele.rangees) ?? []
+        let l = modele.chercheur.chercher(cherchee, dans: siennes + regions.rayons.filter { $0.id != maison?.id }.flatMap(\.categories))
         return [.trouvees(l.count)] + l.map { .categorie(vue($0, "resultats", avecPays: true)) }
     }
 
@@ -210,6 +212,23 @@ struct CacheHeure: View {
     }
 }
 
+/// Le repère des cartes, une goutte et son point : celui d’iOS ressemble à une manette à cette taille.
+private struct Punaise: Shape {
+    func path(in r: CGRect) -> Path {
+        // Dessiné dans un cadre de 16 sur 20, la pointe en bas.
+        let u = min(r.width / 16, r.height / 20), x0 = r.midX - 8 * u, y0 = r.midY - 10 * u
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x0 + x * u, y: y0 + y * u) }
+        var d = Path()
+        d.move(to: p(0, 8))
+        d.addArc(center: p(8, 8), radius: 8 * u, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+        d.addCurve(to: p(8, 20), control1: p(16, 13), control2: p(10.5, 18))
+        d.addCurve(to: p(0, 8), control1: p(5.5, 18), control2: p(0, 13))
+        d.closeSubpath()
+        d.addEllipse(in: CGRect(origin: p(5.2, 5.2), size: CGSize(width: 5.6 * u, height: 5.6 * u)))
+        return d
+    }
+}
+
 /// Les préfixes du fournisseur, toujours sous la main : toucher l’un d’eux y descend d’un coup.
 private struct Prefixes: View {
     let regions: [Region]
@@ -220,12 +239,12 @@ private struct Prefixes: View {
         let actif = defilement.repere
         HStack(spacing: 0) {
             // Celle de la maison ne bouge jamais : on y revient toujours d’un geste.
-            if let maison { pastille(maison.nom, icone: "mappin.and.ellipse", LigneAnnuaire.maison, actif) { defilement.enHaut() }.padding(.leading, marge) }
+            if let maison { pastille(maison.nom, chezSoi: true, LigneAnnuaire.maison, actif) { defilement.enHaut() }.padding(.leading, marge) }
             ScrollViewReader { lecteur in
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(regions) { r in
-                            pastille(r.nom, icone: nil, r.id, actif) { defilement.aller(ligne: r.rayons.count > 1 ? "r/\(r.id)" : "p/\(r.id)/\(r.rayons[0].id)") }
+                            pastille(r.nom, r.id, actif) { defilement.aller(ligne: r.rayons.count > 1 ? "r/\(r.id)" : "p/\(r.id)/\(r.rayons[0].id)") }
                         }
                     }
                     .padding(.leading, maison == nil ? marge : 8).padding(.trailing, marge)
@@ -242,10 +261,10 @@ private struct Prefixes: View {
         .background(alignment: .top) { LinearGradient(stops: [.init(color: Teinte.fond, location: 0.86), .init(color: Teinte.fond.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom) }
     }
 
-    private func pastille(_ nom: String, icone: String?, _ id: String, _ actif: String?, action: @escaping () -> Void) -> some View {
+    private func pastille(_ nom: String, chezSoi: Bool = false, _ id: String, _ actif: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let icone { Image(systemName: icone).font(.system(size: 13, weight: .semibold)) }
+                if chezSoi { Punaise().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 15) }
                 Text(nom).font(.velvo(17, .demi)).lineLimit(1)
             }
             .fixedSize().foregroundStyle(id == actif ? Teinte.encre : .white).padding(.horizontal, 16).frame(height: 40)

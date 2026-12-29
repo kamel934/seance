@@ -5,6 +5,7 @@ import VelvoCoeur
 /// Le premier écran : un rideau de velours, le V, et un seul geste, coller le message du fournisseur.
 struct Connexion: View {
     @Environment(Modele.self) private var modele
+    @Environment(\.displayScale) private var echelle
     /// Le rideau est ouvert : l’appli prend la place.
     var fini: () -> Void
 
@@ -28,7 +29,8 @@ struct Connexion: View {
                 Text("Velvo").font(.velvo(46, .gras)).tracking(-1.4).padding(.top, 26).opacity(arrivee ? 1 : 0)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 40)
-                panneau.padding(.horizontal, 14).offset(y: arrivee ? 0 : 60).opacity(arrivee ? 1 : 0)
+                // Le formulaire est translucide : le panneau s’efface derrière lui.
+                panneau.padding(.horizontal, 14).offset(y: arrivee ? 0 : 60).opacity(arrivee && saisie == nil ? 1 : 0).animation(.easeOut(duration: 0.2), value: saisie == nil)
             }
             .padding(.bottom, 10)
             .opacity(ouvert ? 0 : 1).scaleEffect(ouvert ? 1.12 : 1)
@@ -100,6 +102,7 @@ struct Connexion: View {
                 await modele.actualiser(s).value
                 etape = .prete
                 try? await Task.sleep(for: .seconds(0.55))
+                await attendreLAffiche()
                 withAnimation(.easeIn(duration: 0.4)) { ouvert = true }
                 try? await Task.sleep(for: .seconds(Rideau.ouverture + 0.1))
                 fini()
@@ -108,6 +111,13 @@ struct Connexion: View {
                 saisie = Saisie(acces: a, erreur: error.localizedDescription)
             }
         }
+    }
+
+    /// L’accueil se prépare derrière le rideau : on lui laisse le temps de poser sa grande affiche, sans l’attendre trop longtemps.
+    private func attendreLAffiche() async {
+        guard let a = modele.vitrine.une.first?.oeuvre.affiche else { return }
+        let u = aLaTaille(a, .fond), limite = Date().addingTimeInterval(2.5)
+        while Date() < limite, !Images.partage.absente(u), Images.partage.enMemoire(u, Vedette.cote * echelle, logo: false) == nil { try? await Task.sleep(for: .milliseconds(60)) }
     }
 }
 
@@ -195,8 +205,8 @@ struct FormulaireSource: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let erreur { Text(erreur).foregroundStyle(Teinte.rougeTexte).accessibilityIdentifier("erreur") }
-                Picker("Type", selection: $forme) { ForEach(Forme.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if let erreur { Section { Text(erreur).foregroundStyle(Teinte.rougeTexte).accessibilityIdentifier("erreur") } }
+                Section { Picker("Type", selection: $forme) { ForEach(Forme.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 switch forme {
                 case .xtream:
                     Section {
@@ -219,11 +229,11 @@ struct FormulaireSource: View {
                     Button("Choisir un fichier .m3u", systemImage: "folder") { choix = true }.frame(minHeight: 44)
                 }
             }
-            .font(.velvo(17))
+            .font(.velvo(17)).listSectionSpacing(18).contentMargins(.top, 10, for: .scrollContent)
             .navigationTitle("Mes codes").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Fermer", systemImage: "xmark") { fermer() } }
-                if forme != .fichier { ToolbarItem(placement: .confirmationAction) { Button("Se connecter") { valider() }.disabled(!pret) } }
+                if forme != .fichier { ToolbarItem(placement: .confirmationAction) { Button { valider() } label: { Text("Se connecter").font(.velvo(17, .demi)).foregroundStyle(pret ? Teinte.encre : .white.opacity(0.4)) }.buttonStyle(.glassProminent).tint(pret ? .white : .white.opacity(0.12)).disabled(!pret) } }
             }
             .fileImporter(isPresented: $choix, allowedContentTypes: [.m3uPlaylist, .plainText, .data]) { r in
                 guard let u = try? r.get() else { return }

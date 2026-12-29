@@ -31,22 +31,27 @@ jobs:
         working-directory: swift
     steps:
       - uses: actions/checkout@v7
-      - run: bash generer.sh
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ hashFiles('swift/Podfile', 'swift/VLCKit.podspec') }}
+      - run: bash generer.sh && pod install | tail -n 20
       - name: Compiler
         run: |
           # Signée sur place : sans signature, le trousseau du simulateur refuse de garder les codes.
-          xcodebuild build-for-testing -project Velvo.xcodeproj -scheme Velvo -destination 'generic/platform=iOS Simulator' \
+          xcodebuild build-for-testing -workspace Velvo.xcworkspace -scheme Velvo -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
-          grep -E 'warning:' compilation.log | grep -v appintents | sort -u | head -40
-          tar -czf essais.tgz -C build/Build/Products .
+          grep -E '(App|Sources|Essais)/.*warning:' compilation.log | sort -u | head -40
+          tar -czf essais.tgz --exclude XCFrameworkIntermediates -C build/Build/Products .
+          ls -la essais.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: essais
           path: swift/essais.tgz
           compression-level: 0
           retention-days: 2
-  # Quatre iPhone simulés se partagent le parcours ; chacun se connecte d’abord.
+  # Cinq iPhone simulés se partagent le parcours ; chacun se connecte d’abord.
   parcours:
     needs: appli
     runs-on: macos-26
@@ -58,7 +63,8 @@ jobs:
           - { partie: accueil, essais: test1MauvaisCodes test2Connexion test3Accueil test8Pages }
           - { partie: direct, essais: test2Connexion test4Direct test5Lecteur }
           - { partie: films, essais: test2Connexion test6Films test7Film }
-          - { partie: demo, essais: test2Connexion, film: test9Demo }
+          - { partie: vlc, essais: testVlcDirect testVlcFilm }
+          - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -74,6 +80,12 @@ jobs:
           done
           [ -n "$UDID" ] || UDID=$(xcrun simctl create Velvo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max)
           echo "UDID=$UDID" >> "$GITHUB_ENV"
+          # Un iPhone réglé en français, avec l’heure sur 24 heures.
+          PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
+          if [ -d "$PREFS" ]; then
+            defaults write "$PREFS/.GlobalPreferences" AppleLocale fr_FR
+            defaults write "$PREFS/.GlobalPreferences" AppleLanguages -array fr-FR
+          else echo "réglages absents : $PREFS"; fi
           (xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b) > /tmp/demarrage.log 2>&1 &
       - uses: actions/download-artifact@v8
         with:

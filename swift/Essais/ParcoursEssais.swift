@@ -49,6 +49,12 @@ import XCTest
         toucher(video, "vidéo", ligne: ligne)
         attendre(0.6)
     }
+    /// Cache les commandes, pour ne voir que l’image.
+    private func sansCommandes() {
+        guard a.buttons["Fermer"].firstMatch.exists else { return }
+        toucher(video, "vidéo")
+        attendre(0.6)
+    }
     private func fermerLecteur(ligne: UInt = #line) {
         commandes(ligne: ligne)
         toucher(a.buttons["Fermer"].firstMatch, "fermer le lecteur", ligne: ligne)
@@ -106,6 +112,92 @@ import XCTest
         photo("05-accueil", apres: 6)
     }
 
+    /// Un simple lien M3U, collé lui aussi.
+    func test0M3u() {
+        ouvrir(remise: true)
+        UIPasteboard.general.string = "\(serveur)/liste.m3u"
+        toucher(a.descendants(matching: .any)["coller"].firstMatch, "coller", 12)
+        accueilPret()
+        photo("60-m3u-accueil", apres: 6)
+        onglet("Direct")
+        photo("61-m3u-direct", apres: 2.5)
+        toucher(bouton("Generales"), "catégorie")
+        photo("62-m3u-chaines", apres: 2.5)
+        onglet("Films")
+        photo("63-m3u-films", apres: 2.5)
+    }
+
+    // MARK: VLC
+
+    /// Un fournisseur sans HLS : le direct passe par VLC.
+    func testVlcDirect() {
+        ouvrir(remise: true)
+        UIPasteboard.general.string = "Serveur : \(serveur)\nIdentifiant : sanshls\nMot de passe : secret"
+        toucher(a.descendants(matching: .any)["coller"].firstMatch, "coller", 12)
+        accueilPret()
+        attendre(4)
+        onglet("Direct")
+        toucher(bouton("Generales"), "catégorie", 20)
+        attendre(2)
+        toucher(bouton("Une"), "chaîne")
+        photo("70-vlc-direct", apres: 9)
+        commandes()
+        photo("71-vlc-direct-commandes", apres: 0.8)
+        // Au-delà de la première boucle d’images.
+        photo("72-vlc-direct-plus-tard", apres: 25)
+        fermerLecteur()
+    }
+
+    /// Un vrai MKV, avec deux langues et deux sous-titres.
+    func testVlcFilm() {
+        ouvrir()
+        onglet("Recherche")
+        let champ = a.searchFields.firstMatch
+        guard toucher(champ, "champ de recherche", 20) else { return }
+        champ.typeText("dernier mer\n")
+        guard toucher(bouton("Le Dernier Méridien"), "Le Dernier Méridien") else { return }
+        attendre(2)
+        toucher(a.buttons["Lecture"].firstMatch, "lecture")
+        photo("73-vlc-film", apres: 8)
+        commandes()
+        let avant = minutage()
+        if toucher(a.buttons["Réglages de la vidéo"].firstMatch, "réglages de la vidéo") {
+            photo("74-vlc-reglages", apres: 1.2)
+            // La première ligne « Anglais » choisit la voix, la seconde les sous-titres.
+            let anglais = a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Anglais"))
+            toucher(anglais.element(boundBy: 0), "voix anglaise")
+            toucher(anglais.element(boundBy: 1), "sous-titres anglais")
+            photo("75-vlc-sous-titres-choisis", apres: 1)
+            point(0.2, 0.5).tap()
+            attendre(0.6)
+        }
+        sansCommandes()
+        photo("76-vlc-sous-titres", apres: 2.5)
+        commandes()
+        XCTAssertGreaterThan(minutage(), avant, "le film n’avance pas")
+        toucher(a.buttons["Avancer de 10 secondes"].firstMatch, "avancer")
+        toucher(a.buttons["Avancer de 10 secondes"].firstMatch, "avancer")
+        photo("77-vlc-saut", apres: 3)
+        XCTAssertGreaterThan(minutage(), avant + 18, "le saut n’a rien fait")
+        toucher(a.buttons["Pause"].firstMatch, "pause")
+        attendre(1)
+        let fige = minutage()
+        attendre(2.5)
+        XCTAssertEqual(minutage(), fige, accuracy: 1, "la pause n’arrête rien")
+        toucher(a.buttons["Lecture"].firstMatch, "reprendre")
+        attendre(1)
+        a.descendants(matching: .any)["frise"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        attendre(3)
+        XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
+        fermerLecteur()
+        photo("78-vlc-reprendre", apres: 1)
+    }
+    /// La position affichée, en secondes.
+    private func minutage() -> Int {
+        let t = a.descendants(matching: .any)["frise"].firstMatch.value as? String ?? ""
+        return t.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+    }
+
     // MARK: Accueil
 
     func test3Accueil() {
@@ -119,6 +211,8 @@ import XCTest
             a.swipeUp()
             photo("08-accueil-bas-\(i)", apres: 1.8)
         }
+        XCUIDevice.shared.press(.home)
+        photo("09-icone", apres: 3)
     }
 
     // MARK: Direct
@@ -144,11 +238,11 @@ import XCTest
         }
         toucher(bouton("Generales"), "catégorie")
         photo("15-chaines", apres: 3)
-        // Le pouce sur le bord : la photo se prend pendant le geste.
+        // Le pouce sur le bord : le geste occupe le robot, des photos se prennent donc tout du long.
         let regle = a.descendants(matching: .any)["regle"].firstMatch
         if regle.waitForExistence(timeout: 5) {
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2.6) { Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "16-chaines-pouce") }
-            regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.3, thenDragTo: regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: 160, thenHoldForDuration: 2.5)
+            for i in 1...7 { DispatchQueue.global().asyncAfter(deadline: .now() + 0.9 * Double(i)) { Self.ranger(XCUIScreen.main.screenshot().pngRepresentation, "16-chaines-pouce-\(i)") } }
+            regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(forDuration: 0.3, thenDragTo: regle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: 160, thenHoldForDuration: 4)
         } else { XCTFail("règle introuvable") }
         photo("17-chaines-apres-saut", apres: 2)
     }
@@ -210,6 +304,8 @@ import XCTest
             photo("33-recherche-vide", apres: 1)
             champ.typeText("mar")
             photo("34-recherche", apres: 2.5)
+            champ.typeText("\n")
+            attendre(1)
             if toucher(bouton("Les Marées"), "Les Marées") {
                 photo("35-serie", apres: 4)
                 a.swipeUp()
@@ -241,6 +337,10 @@ import XCTest
         attendre(2)
         commandes()
         photo("45-film-commandes", apres: 0.8)
+        // Au milieu : de quoi le retrouver dans « Reprendre ».
+        a.descendants(matching: .any)["frise"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        attendre(2.5)
+        XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
         fermerLecteur()
         photo("46-film-reprendre", apres: 1)
         onglet("Accueil")

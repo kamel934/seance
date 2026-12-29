@@ -78,7 +78,7 @@ struct EnContinu: View {
                     .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 270, alignment: .leading)
                 }
                 .menuOrder(.fixed).accessibilityLabel("\(titre), changer de pays")
-            } else { Text(genre.nom).font(.velvo(26, .gras)) }
+            } else { Text(genre.nom).font(.velvo(26, .gras)).lineLimit(1).fixedSize() }
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
@@ -113,7 +113,7 @@ private struct TitreCategorie: View {
     let k: Categorie?
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(k.map { $0.court.isEmpty ? $0.nom : $0.court } ?? "").font(.velvo(21, .gras)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(k.map { $0.court.isEmpty ? $0.nom : $0.court } ?? "").font(.velvo(21, .gras)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
             if let k { Text(Temps.nombre(k.nombre)).font(.velvo(16, .moyen)).foregroundStyle(Teinte.secondaire) }
             Spacer(minLength: 0)
         }
@@ -217,9 +217,9 @@ struct Note: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Teinte.etoile)
-            Text(String(format: "%.1f", n).replacingOccurrences(of: ".", with: ","))
+            Text(String(format: "%.1f", n).replacingOccurrences(of: ".", with: ",")).foregroundStyle(Teinte.etoile)
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("Note \(String(format: "%.1f", n)) sur 10")
+        .fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("Note \(String(format: "%.1f", n)) sur 10")
     }
 }
 

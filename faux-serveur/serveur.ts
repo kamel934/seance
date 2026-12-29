@@ -4,12 +4,14 @@
  * « monde » donne le catalogue d’un grand fournisseur, avec tous les pays.
  * Compte : utilisateur « demo », mot de passe « secret ».
  */
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { gzipSync } from 'node:zlib';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { FILMS, SERIES } from './donnees.ts';
 import { creerFournisseur, episodesDe, programmesDe, type Passage } from './fournisseur.ts';
+import { fabriquerMkv } from './mkv.ts';
 import { creerMonde } from './monde.ts';
 
 const ICI = import.meta.dirname;
@@ -62,6 +64,32 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     createReadStream(chemin, { start: debut, end: fin }).pipe(res);
   }
 
+  /** Le film de démonstration en MKV, fabriqué à la première demande. */
+  let mkv = '';
+  function filmMkv(): string {
+    if (!mkv && existsSync(join(VIDEO, 'film.mp4'))) {
+      mkv = join(mkdtempSync(join(tmpdir(), 'faux-serveur-')), 'film.mkv');
+      writeFileSync(mkv, fabriquerMkv(readFileSync(join(VIDEO, 'film.mp4'))));
+    }
+    return mkv;
+  }
+
+  /** Direct d’un seul tenant, comme chez les fournisseurs sans HLS : quelques secondes d’avance, puis au rythme de la vidéo. */
+  function directContinu(req: IncomingMessage, res: ServerResponse) {
+    res.writeHead(200, { 'content-type': 'video/mp2t' });
+    if (req.method === 'HEAD' || !segments.length) return res.end();
+    let n = 0;
+    let suite: NodeJS.Timeout | undefined;
+    const envoyer = () => {
+      const s = segments[n++ % segments.length];
+      if (!s || res.destroyed) return;
+      res.write(readFileSync(join(VIDEO, s.fichier)));
+      suite = setTimeout(envoyer, n < 3 ? 0 : s.duree * 1000);
+    };
+    res.on('close', () => clearTimeout(suite));
+    envoyer();
+  }
+
   /** Direct sans fin : les mêmes segments en boucle, avec une fenêtre glissante. */
   function playlistDirect(base: string): string {
     const total = segments.reduce((s, x) => s + x.duree, 0);
@@ -100,8 +128,8 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     if (flux) {
       const [, genre = 'live', utilisateur, mdp, , ext] = flux;
       if (mdp !== 'secret' || utilisateur === 'expire') return repondre(res, 403, 'interdit', 'text/plain');
-      if (genre === 'live') return ext === 'm3u8' ? repondre(res, 200, playlistDirect(base), 'application/vnd.apple.mpegurl') : fichier(req, res, join(VIDEO, segments[0]?.fichier ?? 'x'), 'video/mp2t');
-      return fichier(req, res, join(VIDEO, 'film.mp4'), ext === 'mkv' ? 'video/x-matroska' : 'video/mp4');
+      if (genre === 'live') return ext === 'm3u8' ? repondre(res, 200, playlistDirect(base), 'application/vnd.apple.mpegurl') : directContinu(req, res);
+      return ext === 'mkv' ? fichier(req, res, filmMkv(), 'video/x-matroska') : fichier(req, res, join(VIDEO, 'film.mp4'), 'video/mp4');
     }
 
     const utilisateur = u.searchParams.get('username') ?? '';

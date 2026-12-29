@@ -26,7 +26,7 @@ struct Lecteur: View {
             if let saut { voileSaut(saut) }
             if s.phase == .chargement, glisse == nil { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
             if s.phase == .panne, let p = s.panne { PanneLecture(p: p) } else if s.phase == .fin, let r = s.media?.suivant, !sansSuite { Suivant(r: r) { l.passerAuSuivant() } arreter: { withAnimation { sansSuite = true } } }
-            if visibles || s.phase == .panne { Commandes(panneau: $panneau, televiseurs: $televiseurs, glisse: $glisse, remplir: $remplir, toucher: retarder).transition(.opacity) }
+            if panneau == nil, visibles || s.phase == .panne { Commandes(panneau: $panneau, televiseurs: $televiseurs, glisse: $glisse, remplir: $remplir, toucher: retarder).transition(.opacity) }
             if let panneau { volet(panneau) }
         }
         .statusBarHidden().persistentSystemOverlays(visibles ? .automatic : .hidden)
@@ -198,7 +198,7 @@ private struct Commandes: View {
                     if s.phase == .lecture { BoutonRond(icone: "pip.enter", nom: "Petite fenêtre", taille: 46, surImage: true) { l.rapetisser() } }
                     BoutonRond(icone: remplir ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", nom: remplir ? "Image entière" : "Remplir l’écran", taille: 46, surImage: true) { withAnimation(.smooth(duration: 0.3)) { remplir.toggle() }; toucher() }
                     BoutonRond(icone: "airplay.video", nom: "Sur la télé", taille: 46, surImage: true) { televiseurs = true }
-                    BoutonRond(icone: "slider.horizontal.3", nom: "Réglages de la vidéo", taille: 46, surImage: true) { withAnimation(.snappy) { panneau = panneau == .reglages ? nil : .reglages } }
+                    BoutonRond(icone: "slider.horizontal.3", nom: "Réglages de la vidéo", taille: 46, surImage: true) { withAnimation(.snappy) { panneau = .reglages } }
                 }
             }
         }
