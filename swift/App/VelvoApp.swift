@@ -88,6 +88,7 @@ struct Onglets: View {
 
     var body: some View {
         @Bindable var lecture = modele.lecture
+        @Bindable var rappels = modele.rappels
         TabView(selection: $navigation.onglet) {
             Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) { pile(.accueil) { Accueil() } }
             Tab("Direct", systemImage: "tv", value: Onglet.direct) { pile(.direct) { Annuaire(genre: .direct) } }
@@ -100,6 +101,10 @@ struct Onglets: View {
         .environment(navigation)
         .fullScreenCover(isPresented: $lecture.pleinEcran) { Lecteur().environment(modele).font(.velvo(17)) }
         .sheet(isPresented: $lecture.telecommande) { Telecommande().environment(modele).font(.velvo(17)) }
+        .alert("Les notifications sont coupées", isPresented: $rappels.refuse) {
+            Button("Ouvrir les réglages") { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) } }
+            Button("Plus tard", role: .cancel) {}
+        } message: { Text("Autorise-les pour être prévenu avant le début d’un programme.") }
     }
 
     private func pile<V: View>(_ o: Onglet, @ViewBuilder _ racine: () -> V) -> some View {

@@ -63,7 +63,7 @@ struct Connexion: View {
     private var lignes: [(nom: String, valeur: String, etat: Ligne.Etat)] {
         let compte: Ligne.Etat = source != nil ? .fait : etape == .connexion ? .attente : .vide
         let avancee = source.flatMap { modele.suivi[$0.id]?.avancee }
-        let contenu = etape == .prete ? "Tout est prêt" : switch avancee {
+        let arrive = switch avancee {
         case .chaines: "Les chaînes arrivent"
         case .films: "Les films arrivent"
         case .series: "Les séries arrivent"
@@ -71,6 +71,7 @@ struct Connexion: View {
         case .rangement: "Rangement par catégorie"
         case nil: "Chaînes, films et séries"
         }
+        let contenu = etape == .prete ? "Tout est prêt" : arrive
         var l: [(String, String, Ligne.Etat)] = []
         switch acces {
         case let .xtream(serveur, _, _): l = [("Serveur", URL(string: serveur)?.host() ?? serveur, compte), ("Identifiants", "Reconnus", compte)]

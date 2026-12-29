@@ -155,8 +155,7 @@ struct Annuaire: View {
             HStack {
                 Text(genre.nom).font(.velvo(36, .gras)).tracking(-0.8).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if genre == .direct { BoutonRond(icone: "heart", nom: "Mes chaînes") { navigation.aller(.favoris) } }
-                else { BoutonRond(icone: "bookmark", nom: "Ma liste") { navigation.aller(.maListe) } }
+                BoutonRond(icone: "heart", nom: genre == .direct ? "Mes chaînes" : "Ma liste") { navigation.aller(genre == .direct ? .favoris : .maListe) }
             }
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium)).foregroundStyle(Teinte.secondaire)

@@ -32,7 +32,7 @@ struct MenuOeuvre: View {
     var body: some View {
         let la = modele.prefs.maListe.contains(u.cle)
         Button("Lecture", systemImage: "play") { Task { await modele.lecture.oeuvre(u) } }
-        Button(la ? "Retirer de Ma liste" : "Ajouter à Ma liste", systemImage: la ? "bookmark.slash" : "bookmark") { modele.prefs.basculerListe(u.cle) }
+        Button(la ? "Retirer de Ma liste" : "Ajouter à Ma liste", systemImage: la ? "heart.slash" : "heart") { modele.prefs.basculerListe(u.cle) }
     }
 }
 

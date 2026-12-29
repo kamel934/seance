@@ -5,19 +5,8 @@ import VelvoCoeur
 /// Tout ce qui se regarde passe par ici : sur l’iPhone, ou sur la télé quand elle est reliée.
 @Observable final class Lecture {
     @ObservationIgnored private unowned let modele: Modele
-    @ObservationIgnored private(set) lazy var seance: Seance = Seance(.init(
-        pilote: { [unowned self] m -> any Pilote in if m == .apple { apple } else { vlc } },
-        essais: { [unowned self] in essais($0) },
-        sonder: { await Reseau().sonder($0.adresse, entetes: $0.entetes) },
-        noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
-        langues: { [unowned self] in modele.prefs.languesLecture },
-        retenir: { [unowned self] in modele.prefs.languesLecture = $0 }))
-    @ObservationIgnored private(set) lazy var tele: Tele = Tele(.init(
-        lien: lien,
-        essais: { [unowned self] in essaisTele($0, modele.sources) },
-        noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
-        suivant: { [unowned self] in modele.mediaSuivant($0) },
-        retrouver: { [unowned self] in await modele.media(cle: $0) }))
+    @ObservationIgnored private(set) lazy var seance: Seance = creerSeance()
+    @ObservationIgnored private(set) lazy var tele: Tele = creerTele()
     @ObservationIgnored private(set) lazy var apple: PiloteApple = PiloteApple { [unowned self] in seance.signaler($0) }
     @ObservationIgnored private(set) lazy var vlc: PiloteVLC = PiloteVLC { [unowned self] in seance.signaler($0) }
     @ObservationIgnored private(set) lazy var lien: LienGoogle = LienGoogle { [unowned self] in tele.signaler($0) }
@@ -31,6 +20,24 @@ import VelvoCoeur
     private(set) var groupe = Groupe.toutes
 
     init(_ m: Modele) { modele = m }
+
+    private func creerSeance() -> Seance {
+        Seance(Seance.Dehors(
+            pilote: { [unowned self] m -> any Pilote in if m == .apple { apple } else { vlc } },
+            essais: { [unowned self] in essais($0) },
+            sonder: { await Reseau().sonder($0.adresse, entetes: $0.entetes) },
+            noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
+            langues: { [unowned self] in modele.prefs.languesLecture },
+            retenir: { [unowned self] in modele.prefs.languesLecture = $0 }))
+    }
+    private func creerTele() -> Tele {
+        Tele(Tele.Dehors(
+            lien: lien,
+            essais: { [unowned self] in essaisTele($0, modele.sources) },
+            noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
+            suivant: { [unowned self] in modele.mediaSuivant($0) },
+            retrouver: { [unowned self] in await modele.media(cle: $0) }))
+    }
 
     // MARK: Lancer
 

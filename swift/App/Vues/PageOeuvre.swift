@@ -148,7 +148,7 @@ private struct FicheOeuvre: View {
     private var actions: some View {
         let la = modele.prefs.maListe.contains(u.cle)
         return HStack(alignment: .top, spacing: 0) {
-            action(la ? "checkmark" : "plus", "Ma liste") { withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) } }.sensoryFeedback(.impact(weight: .light), trigger: la)
+            action(la ? "heart.fill" : "heart", "Ma liste") { withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) } }.sensoryFeedback(.impact(weight: .light), trigger: la)
             if let b = f?.fiche.bandeAnnonce, let l = URL(string: "https://www.youtube.com/watch?v=\(b)") { action("play.rectangle", "Extrait") { ouvrirAdresse(l) } }
             if film { BoutonTelecharger(m: modele.media(film: o), affiche: o.affiche, nomme: true).frame(maxWidth: .infinity) }
             if toutesVersions.distinctes.count > 1 { action("square.stack", "Version") { versions = true } }

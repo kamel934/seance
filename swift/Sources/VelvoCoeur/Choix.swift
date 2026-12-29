@@ -22,6 +22,7 @@ public struct Une: Identifiable, Sendable, Hashable {
     public var genre: Genre
     public var oeuvre: Oeuvre
     public var id: String { "\(genre.rawValue):\(oeuvre.id)" }
+    public init(genre: Genre, oeuvre: Oeuvre) { (self.genre, self.oeuvre) = (genre, oeuvre) }
 }
 
 /// Cinq titres pour le haut de l’accueil : des ajouts récents, sortis récemment, avec une affiche.
@@ -129,6 +130,7 @@ public struct Diffuse: Sendable, Hashable, Identifiable {
     public var chaine: Chaine
     public var programme: Programme
     public var id: String { "\(chaine.id)@\(programme.debut.timeIntervalSince1970)" }
+    public init(chaine: Chaine, programme: Programme) { (self.chaine, self.programme) = (chaine, programme) }
 }
 
 /// Programmes en cours ou à venir dont le titre contient tous les mots, les plus proches d’abord.

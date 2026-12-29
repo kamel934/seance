@@ -26,10 +26,11 @@ struct PageTout: View {
             }
         }
         .task(id: "\(prefs.tri.rawValue)\(modele.etalage.catalogue.date)") {
-            let (e, tri, g, id) = (modele.etalage, prefs.tri, genre, id)
+            let (e, tri, g, k) = (modele.etalage, prefs.tri, genre, id)
             let r = await Task.detached(priority: .userInitiated) { () -> [Une] in
-                let tous = e.oeuvres(categorie: id)
-                return (tri == .ajout ? tous : tous.triees(tri)).map { Une(genre: g, oeuvre: $0) }
+                var tous: [Oeuvre] = e.oeuvres(categorie: k)
+                if tri != .ajout { tous = tous.triees(tri) }
+                return tous.map { Une(genre: g, oeuvre: $0) }
             }.value
             if !Task.isCancelled { (l, pret) = (r, true) }
         }
@@ -41,7 +42,7 @@ struct MaListe: View {
     var body: some View {
         let l = modele.maListe
         Group {
-            if l.isEmpty { Rien(icone: "bookmark", titre: "Ta liste est vide", detail: "Touche le signet d’un film ou d’une série pour le retrouver ici.").frame(maxHeight: .infinity) } else { GrilleOeuvres(l: l) }
+            if l.isEmpty { Rien(icone: "heart", titre: "Ta liste est vide", detail: "Touche le cœur d’un film ou d’une série pour le retrouver ici.").frame(maxHeight: .infinity) } else { GrilleOeuvres(l: l) }
         }
         .background(Teinte.fond).navigationTitle("Ma liste").navigationBarTitleDisplayMode(.inline)
     }

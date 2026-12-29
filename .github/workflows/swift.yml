@@ -5,6 +5,10 @@ on:
     branches: [swift]
 permissions:
   contents: read
+# Un nouvel envoi remplace la compilation en cours.
+concurrency:
+  group: swift
+  cancel-in-progress: true
 jobs:
   coeur:
     runs-on: macos-26

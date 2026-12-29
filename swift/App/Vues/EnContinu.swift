@@ -82,7 +82,7 @@ struct EnContinu: View {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
-            if genre == .direct { Button("Mes chaînes", systemImage: "heart") { navigation.aller(.favoris) } } else { Button("Ma liste", systemImage: "bookmark") { navigation.aller(.maListe) } }
+            Button(genre == .direct ? "Mes chaînes" : "Ma liste", systemImage: "heart") { navigation.aller(genre == .direct ? .favoris : .maListe) }
         }
     }
 
@@ -204,7 +204,7 @@ struct LigneOeuvre: View {
             }
             .buttonStyle(Appui())
             Button { withAnimation(.snappy) { modele.prefs.basculerListe(cle) } } label: {
-                Image(systemName: gardee ? "bookmark.fill" : "bookmark").font(.system(size: 18, weight: .medium)).foregroundStyle(gardee ? .white : .white.opacity(0.42)).contentTransition(.symbolEffect(.replace))
+                Image(systemName: gardee ? "heart.fill" : "heart").font(.system(size: 19, weight: .medium)).foregroundStyle(gardee ? Teinte.rouge : .white.opacity(0.42)).contentTransition(.symbolEffect(.replace))
                     .frame(width: 44).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityLabel(gardee ? "Retirer de Ma liste" : "Ajouter à Ma liste").sensoryFeedback(.impact(weight: .light), trigger: gardee)

@@ -126,7 +126,7 @@ struct Telecommande: View {
             }
             Spacer(minLength: 0)
             if let m = t.media {
-                Group { if m.genre == .direct || m.genre == .rejeu { TuileLogo(adresse: m.image, nom: m.titre, largeur: 300, hauteur: 180, rayon: 24) } else { Affiche(adresse: m.repere?.genre == .film ? m.image : m.image, titre: m.titre, largeur: 240, rayon: 20) } }.shadow(color: .black.opacity(0.4), radius: 26, y: 16)
+                image(m).shadow(color: .black.opacity(0.4), radius: 26, y: 16)
                 VStack(spacing: 4) {
                     Text(m.titre).font(.velvo(25, .gras)).tracking(-0.5).multilineTextAlignment(.center).lineLimit(2)
                     if let s = m.sousTitre ?? modele.guide.enCours(l.chaineEnCours)?.titre { Text(s).font(.velvo(17)).foregroundStyle(Teinte.secondaire).lineLimit(1) }
@@ -163,6 +163,14 @@ struct Telecommande: View {
         .padding(.horizontal, 24).padding(.vertical, 18).foregroundStyle(.white)
         .background { Teinte.fond.ignoresSafeArea() }.preferredColorScheme(.dark).presentationDragIndicator(.hidden)
         .onChange(of: t.connexion) { if t.connexion == .aucune { fermer() } }
+    }
+
+    @ViewBuilder private func image(_ m: Media) -> some View {
+        switch m.genre {
+        case .direct, .rejeu: TuileLogo(adresse: m.image, nom: m.titre, largeur: 300, hauteur: 180, rayon: 24)
+        case .film: Affiche(adresse: m.image, titre: m.titre, largeur: 240, rayon: 20)
+        case .episode: Fond(adresse: m.image, taille: .affiche, cote: 380).background(Teinte.de(m.titre)).frame(width: 330, height: 186).clipShape(.rect(cornerRadius: 22))
+        }
     }
 
     private var commandes: some View {

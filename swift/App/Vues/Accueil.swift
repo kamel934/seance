@@ -196,7 +196,7 @@ private struct Vedette: View {
             HStack(spacing: 10) {
                 Button { Task { await modele.lecture.oeuvre(u) } } label: { Label("Lecture", systemImage: "play.fill") }.buttonStyle(BoutonPlein())
                 Button { withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) } } label: {
-                    Image(systemName: la ? "checkmark" : "plus").font(.system(size: 20, weight: .semibold)).contentTransition(.symbolEffect(.replace)).frame(width: 54, height: 54).contentShape(.circle)
+                    Image(systemName: la ? "heart.fill" : "heart").font(.system(size: 21, weight: .medium)).foregroundStyle(la ? Teinte.rouge : .white).contentTransition(.symbolEffect(.replace)).frame(width: 54, height: 54).contentShape(.circle)
                 }
                 .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(la ? "Retirer de Ma liste" : "Ajouter à Ma liste").sensoryFeedback(.impact(weight: .light), trigger: la)
             }
