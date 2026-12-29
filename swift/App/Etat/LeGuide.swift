@@ -15,13 +15,15 @@ import VelvoCoeur
     func de(_ c: Chaine?) -> [Programme] { c.flatMap { programmes[$0.id] } ?? [] }
     func enCours(_ c: Chaine?) -> Programme? { de(c).enCours(modele.maintenant) }
 
+    func demander(_ l: [Chaine]) { for c in l.reversed() { demander(c) } }
+
     /// Demande le guide de cette chaîne ; les dernières demandées passent d’abord.
     func demander(_ c: Chaine) {
         guard c.epg != nil, c.versions.contains(where: { $0.flux != nil }), Date().timeIntervalSince(lues[c.id] ?? .distantPast) > 3 * 3600 else { return }
         lues[c.id] = Date()
         file.append(c)
         // Un défilement rapide laisse derrière lui des chaînes que l’on ne voit plus.
-        while file.count > 60 { lues[file.removeFirst().id] = nil }
+        while file.count > 90 { lues[file.removeFirst().id] = nil }
         avancer()
     }
 
@@ -56,7 +58,7 @@ import VelvoCoeur
         return []
     }
 
-    private struct Garde: Codable { var date: Date; var guide: GuideTV }
+    private nonisolated struct Garde: Codable, Sendable { var date: Date; var guide: GuideTV }
 
     /// Un catalogue vient d’arriver : le gros guide des listes M3U suit, gardé sur l’iPhone.
     func suivreCatalogue() {

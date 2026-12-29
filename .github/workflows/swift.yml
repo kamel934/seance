@@ -1,4 +1,4 @@
-# Vérifie le cœur en Swift à chaque envoi sur la branche swift.
+# Vérifie le cœur et l’appli Swift à chaque envoi sur la branche swift.
 name: Swift
 on:
   push:
@@ -19,3 +19,18 @@ jobs:
           nohup node faux-serveur/serveur.ts 8123 400 > serveur.log 2>&1 &
           for i in $(seq 20); do curl -sf 'http://127.0.0.1:8123/player_api.php?username=demo&password=secret' > /dev/null && break; sleep 1; done
       - run: swift test --package-path swift 2>&1 | tail -n 200; exit ${PIPESTATUS[0]}
+  appli:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: swift
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen > /dev/null && xcodegen generate
+      - name: Compiler
+        run: |
+          xcodebuild build-for-testing -project Velvo.xcodeproj -scheme Velvo -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO > compilation.log 2>&1 \
+            || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
+          grep -E 'warning:' compilation.log | grep -v appintents | sort -u | head -40

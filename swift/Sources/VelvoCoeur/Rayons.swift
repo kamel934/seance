@@ -118,14 +118,5 @@ extension [Rayon] {
 func enParallele<T: Sendable, R: Sendable>(_ l: [T], _ calcul: @Sendable (T) -> R) -> [R] {
     let paquet = 512
     guard l.count > paquet else { return l.map(calcul) }
-    let lots = (l.count + paquet - 1) / paquet
-    let sortie = UnsafeMutablePointer<[R]>.allocate(capacity: lots)
-    sortie.initialize(repeating: [], count: lots)
-    defer { sortie.deinitialize(count: lots); sortie.deallocate() }
-    nonisolated(unsafe) let s = sortie
-    DispatchQueue.concurrentPerform(iterations: lots) { n in
-        // Les expressions régulières laissent des objets derrière elles : sans ce rangement, la mémoire gonfle.
-        autoreleasepool { s[n] = l[(n * paquet)..<min((n + 1) * paquet, l.count)].map(calcul) }
-    }
-    return Array(UnsafeBufferPointer(start: sortie, count: lots).joined())
+    return surTousLesCoeurs((l.count + paquet - 1) / paquet) { n in l[(n * paquet)..<min((n + 1) * paquet, l.count)].map(calcul) }.flatMap { $0 }
 }

@@ -7,6 +7,8 @@ enum Teinte {
     static let encre = Color(red: 0.063, green: 0.067, blue: 0.086)
     static let secondaire = Color.white.opacity(0.72)
     static let surface = Color.white.opacity(0.12)
+    /// Un bloc posé sur le fond : le pays ouvert.
+    static let bloc = Color(red: 0.122, green: 0.133, blue: 0.169)
     /// Réservé au direct.
     static let rouge = Color(red: 1, green: 0.27, blue: 0.227)
     static let rougeTexte = Color(red: 1, green: 0.55, blue: 0.51)
@@ -39,6 +41,45 @@ struct BoutonPlein: ButtonStyle {
 struct Appui: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
         c.label.contentShape(.rect).scaleEffect(c.isPressed ? 0.96 : 1).opacity(c.isPressed ? 0.85 : 1).animation(.snappy(duration: 0.2), value: c.isPressed)
+    }
+}
+
+/// Une petite mention : « 4K », « VF », « Nouveau ».
+struct Etiquette: View {
+    let texte: String
+    var pleine = false
+    var body: some View {
+        Text(texte).font(.velvo(13, .demi)).foregroundStyle(pleine ? Teinte.encre : .white.opacity(0.85))
+            .padding(.horizontal, 6).padding(.vertical, 1.5)
+            .background(pleine ? .white : .white.opacity(0.14), in: .rect(cornerRadius: 5))
+            .fixedSize()
+    }
+}
+
+/// Ce qui est déjà passé, d’un programme ou d’un film.
+struct BarreAvancee: View {
+    let part: Double
+    var couleur = Color.white
+    var body: some View {
+        GeometryReader { g in
+            Capsule().fill(.white.opacity(0.2)).overlay(alignment: .leading) { Capsule().fill(couleur).frame(width: max(3, g.size.width * min(1, max(0, part)))) }
+        }
+        .frame(height: 3).accessibilityHidden(true)
+    }
+}
+
+/// Ce que l’on montre quand il n’y a rien : pourquoi, et quoi faire.
+struct Rien: View {
+    let icone: String, titre: String, detail: String
+    var bouton: (nom: String, action: () -> Void)?
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icone).font(.system(size: 38, weight: .light)).foregroundStyle(Teinte.secondaire).padding(.bottom, 4)
+            Text(titre).font(.velvo(21, .demi)).multilineTextAlignment(.center)
+            Text(detail).font(.velvo(16)).foregroundStyle(Teinte.secondaire).multilineTextAlignment(.center)
+            if let bouton { Button(bouton.nom, action: bouton.action).buttonStyle(BoutonPlein()).frame(maxWidth: 260).padding(.top, 10) }
+        }
+        .padding(.horizontal, 36).frame(maxWidth: .infinity)
     }
 }
 

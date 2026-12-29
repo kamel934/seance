@@ -1,23 +1,26 @@
 import SwiftUI
 import VelvoCoeur
 
-struct Index: Sendable {
-    var chaines: [String: Chaine] = [:]
-    var films: [String: Oeuvre] = [:]
-    var series: [String: Oeuvre] = [:]
-    var categories: [String: Categorie] = [:]
-    nonisolated init(_ c: Catalogue = Catalogue()) {
-        chaines = Dictionary(c.chaines.map { ($0.id, $0) }) { a, _ in a }
-        films = Dictionary(c.films.map { ($0.id, $0) }) { a, _ in a }
-        series = Dictionary(c.series.map { ($0.id, $0) }) { a, _ in a }
-        categories = Dictionary(c.categories.map { ($0.id, $0) }) { a, _ in a }
-    }
-}
-
 struct SuiviSource: Equatable {
     var charge = false
     var avancee: Avancee?
     var erreur: String?
+}
+
+/// Ce que l’accueil met en avant, choisi dans le pays de l’utilisateur.
+nonisolated struct Vitrine: Sendable {
+    var une: [Une] = []
+    var films: [Oeuvre] = []
+    var series: [Oeuvre] = []
+
+    init() {}
+    init(_ e: Etalage, films f: RayonVu?, series s: RayonVu?, annee: Int) {
+        // Quelques centaines suffisent : elles arrivent déjà de la plus récente à la plus ancienne.
+        let recents = f.map { e.oeuvres(.films, $0, limite: 600) } ?? [], suites = s.map { e.oeuvres(.series, $0, limite: 600) } ?? []
+        une = aLaUne(films: recents, series: suites, annee: annee)
+        films = Array(recents.lazy.filter { !$0.adulte && $0.affiche != nil }.prefix(24))
+        series = Array(suites.lazy.filter { !$0.adulte && $0.affiche != nil }.prefix(24))
+    }
 }
 
 /// Tout ce que montre l’appli.
@@ -26,17 +29,21 @@ struct SuiviSource: Equatable {
     @ObservationIgnored private(set) lazy var guide = LeGuide(self)
     @ObservationIgnored private(set) lazy var fiches = LesFiches(self)
     @ObservationIgnored private(set) lazy var lecture = Lecture(self)
+    @ObservationIgnored private(set) lazy var suivis = LesSuivis(self)
+    @ObservationIgnored private(set) lazy var rappels = LesRappels(self)
+    @ObservationIgnored private(set) lazy var telechargements = Telechargements(self)
+    @ObservationIgnored private(set) lazy var chercheur = ChercheurDeCategories()
 
     private(set) var sources: [Source] = []
     private(set) var parSource: [String: Catalogue] = [:]
     private(set) var suivi: [String: SuiviSource] = [:]
-    /// Le catalogue de la source choisie, dans les langues choisies, sans les catégories masquées.
-    private(set) var catalogue = Catalogue()
-    private(set) var index = Index()
-    private(set) var langues: [LangueProposee] = []
-    private(set) var languesChoisies: [String] = []
-    /// Contenu de chaque catégorie, dans l’ordre du catalogue.
-    private(set) var parCategorie: [String: [Oeuvre]] = [:]
+    /// Le catalogue de la source choisie, sans les catégories masquées, prêt à montrer.
+    private(set) var etalage = Etalage()
+    private(set) var vitrine = Vitrine()
+    /// Le pays ouvert d’office, pour chaque genre.
+    private(set) var maisons: [Genre: RayonVu] = [:]
+    /// Catégories masquées, pour pouvoir les rendre.
+    private(set) var masquees: [Categorie] = []
     /// Les catalogues enregistrés ont été relus.
     private(set) var ouvert = false
     /// L’heure, qui avance toute seule à l’écran.
@@ -63,14 +70,14 @@ struct SuiviSource: Equatable {
     private func remettreAZero() {
         for n in ["sources", "tmdb"] { Coffre.ecrire(n, nil) }
         for f in (try? FileManager.default.contentsOfDirectory(at: Fichiers.dossier, includingPropertiesForKeys: nil)) ?? [] { try? FileManager.default.removeItem(at: f) }
-        (prefs.maListe, prefs.chainesFavorites, prefs.epinglees, prefs.masquees, prefs.langues) = ([], [], [], [], nil)
-        (prefs.avancements, prefs.recherches, prefs.derniereChaine, prefs.groupe, prefs.source) = ([:], [], nil, nil, nil)
+        prefs.oublierTout()
     }
     #endif
 
     // MARK: Sources
 
     private func garderSources() { Coffre.ecrire("sources", try? JSONEncoder().encode(sources)) }
+    private func dossier(_ id: String) -> URL { Fichiers.dossier.appending(path: "catalogue-\(id)", directoryHint: .isDirectory) }
 
     func nomLibre() -> String {
         if sources.isEmpty { return "Maison" }
@@ -101,7 +108,7 @@ struct SuiviSource: Equatable {
         sources.removeAll { $0.id == id }
         garderSources()
         (parSource[id], suivi[id]) = (nil, nil)
-        Fichiers.effacer("catalogue-\(id).json")
+        try? FileManager.default.removeItem(at: dossier(id))
         Fichiers.effacer("guide-\(id).json")
         if prefs.source == id { prefs.source = nil }
         refaire()
@@ -111,8 +118,8 @@ struct SuiviSource: Equatable {
 
     private func ouvrir() async {
         for s in sources {
-            let nom = "catalogue-\(s.id).json"
-            if let c = await Task.detached(operation: { Fichiers.lire(nom, Catalogue.self) }).value { parSource[s.id] = c }
+            let d = dossier(s.id)
+            if let c = await Task.detached(priority: .userInitiated, operation: { relire(d) }).value { parSource[s.id] = c }
         }
         await recalculer()
         ouvert = true
@@ -122,10 +129,13 @@ struct SuiviSource: Equatable {
     /// Actualise ce qui manque, est ancien ou incomplet, sans attendre pour afficher l’ancien.
     func rafraichir() {
         maintenant = Date()
+        guard ouvert else { return }
         for s in sources {
             let c = parSource[s.id]
             if c == nil || Date().timeIntervalSince(c!.date) > (c!.manques.isEmpty ? 12 * 3600 : 600) { actualiser(s) }
         }
+        suivis.relire()
+        rappels.ranger()
     }
 
     @discardableResult func actualiser(_ s: Source) -> Task<Void, Never> {
@@ -140,7 +150,8 @@ struct SuiviSource: Equatable {
                 parSource[s.id] = c
                 await recalculer()
                 suivi[s.id] = SuiviSource()
-                Task.detached { Fichiers.ecrire("catalogue-\(s.id).json", c) }
+                let d = dossier(s.id)
+                Task.detached(priority: .utility) { try? garder(c, dans: d) }
                 if let client = ClientXtream(s.acces), let compte = try? await client.connecter(), let i = sources.firstIndex(where: { $0.id == s.id }) {
                     (sources[i].fin, sources[i].connexions, sources[i].hls) = (compte.fin, compte.connexions, compte.hls)
                     garderSources()
@@ -160,44 +171,77 @@ struct SuiviSource: Equatable {
         calcul += 1
         let celui = calcul
         let voulus = sources.filter { prefs.source == nil || $0.id == prefs.source }.compactMap { parSource[$0.id] }
-        let (choix, adultes, masquees) = (prefs.langues, prefs.adultes, prefs.masquees)
-        let r = await Task.detached(priority: .userInitiated) { () -> (Catalogue, Index, [LangueProposee], [String], [String: [Oeuvre]]) in
+        let (adultes, cachees) = (prefs.adultes, prefs.masquees)
+        let r = await Task.detached(priority: .userInitiated) { () -> (Etalage, [Categorie]) in
             let reuni = voulus.count == 1 ? voulus[0] : fusionner(voulus)
-            let proposees = reuni.langues
-            let codes = proposees.map(\.id)
-            // Sans choix : le français d’abord, s’il y en a. Sinon tout.
-            let choisies = (choix ?? (codes.count > 1 && codes.contains("FR") ? ["FR"] : [])).filter(codes.contains)
-            var c = reuni.filtre(pays: choisies, adultes: adultes)
-            if !masquees.isEmpty {
-                func visible(_ l: [String]) -> Bool { l.isEmpty || !l.allSatisfy(masquees.contains) }
-                c.chaines.removeAll { !visible($0.categories) }
-                c.films.removeAll { !visible($0.categories) }
-                c.series.removeAll { !visible($0.categories) }
-            }
-            var par: [String: [Oeuvre]] = [:]
-            for o in c.films + c.series { for k in o.categories { par[k, default: []].append(o) } }
-            return (c, Index(c), proposees, choisies, par)
+            return (Etalage(reuni.filtre(rayons: [], masquees: cachees, adultes: adultes)), reuni.categories.filter { cachees.contains($0.id) })
         }.value
         guard celui == calcul else { return }
-        (catalogue, index, langues, languesChoisies, parCategorie) = r
+        (etalage, masquees) = r
+        await choisirMaisons()
         guide.suivreCatalogue()
+        suivis.relire()
+    }
+
+    /// Le pays ouvert d’office : celui que l’on a choisi, sinon celui des réglages de l’iPhone.
+    private func choisirMaisons() async {
+        let ici = Locale.current
+        var m: [Genre: RayonVu] = [:]
+        for g in Genre.allCases { m[g] = etalage.regions(g).maison(choisi: prefs.maisons[g], region: ici.region?.identifier, langue: ici.language.languageCode?.identifier) }
+        maisons = m
+        let (e, films, series, annee) = (etalage, m[.films], m[.series], Calendar.current.component(.year, from: Date()))
+        vitrine = await Task.detached(priority: .userInitiated) { Vitrine(e, films: films, series: series, annee: annee) }.value
+    }
+
+    /// « Toujours ouvrir en premier »
+    func habiter(_ g: Genre, _ r: RayonVu) {
+        prefs.maisons[g] = r.id
+        Task { await choisirMaisons() }
     }
 
     // MARK: Ce que l’on affiche
 
-    /// Catégories d’un seul genre : les épinglées d’abord, puis l’ordre du fournisseur pour le direct, les plus fournies ailleurs.
-    func categories(_ g: Genre, masquees: Bool = false) -> [Categorie] {
-        let l = catalogue.categories.filter { $0.genre == g && prefs.masquees.contains($0.id) == masquees }
-        if masquees { return l }
+    /// Catégories d’un pays : les épinglées d’abord, dans l’ordre choisi, puis celui du fournisseur.
+    func rangees(_ r: RayonVu) -> [Categorie] {
+        let l = prefs.masquees.isEmpty ? r.categories : r.categories.filter { !prefs.masquees.contains($0.id) }
+        if prefs.epinglees.isEmpty { return l }
         let mises = prefs.epinglees.compactMap { id in l.first { $0.id == id } }
-        let reste = l.filter { !prefs.epinglees.contains($0.id) }
-        return mises + (g == .direct ? reste : reste.sorted { $0.nombre > $1.nombre })
+        return mises.isEmpty ? l : mises + l.filter { k in !mises.contains { $0.id == k.id } }
     }
 
-    func oeuvres(_ g: Genre) -> [Oeuvre] { g == .films ? catalogue.films : g == .series ? catalogue.series : [] }
-    func oeuvre(_ g: Genre, _ id: String) -> Oeuvre? { g == .films ? index.films[id] : index.series[id] }
+    /// Chaînes entre lesquelles on zappe.
+    func chaines(_ g: Groupe) -> [Chaine] {
+        switch g {
+        case .favoris: prefs.chainesFavorites.compactMap(etalage.chaine)
+        case let .categorie(id): etalage.chaines(categorie: id)
+        case .toutes: etalage.catalogue.chaines
+        }
+    }
+
+    /// Titres de Ma liste, du plus récent au plus ancien.
+    var maListe: [Une] {
+        prefs.maListe.compactMap { cle in
+            let g: Genre = cle.hasPrefix("film:") ? .films : .series
+            return etalage.oeuvre(g, String(cle.drop { $0 != ":" }.dropFirst())).map { Une(genre: g, oeuvre: $0) }
+        }
+    }
 
     var chargement: Bool { !ouvert || suivi.values.contains { $0.charge } }
     var erreur: String? { sources.compactMap { suivi[$0.id]?.erreur }.first }
-    var vide: Bool { catalogue.chaines.isEmpty && catalogue.films.isEmpty && catalogue.series.isEmpty }
+    var vide: Bool { let c = etalage.catalogue; return c.chaines.isEmpty && c.films.isEmpty && c.series.isEmpty }
+}
+
+extension Genre {
+    /// Le nom de l’onglet.
+    var nom: String { switch self { case .direct: "Direct"; case .films: "Films"; case .series: "Séries" } }
+    /// « 105 chaînes », « 1 film »
+    func compter(_ n: Int) -> String {
+        let quoi = switch self { case .direct: "chaîne"; case .films: "film"; case .series: "série" }
+        return "\(Temps.nombre(n)) \(quoi)\(n > 1 ? "s" : "")"
+    }
+}
+extension Une {
+    /// « film:id », « serie:id » : la clé de Ma liste.
+    var cle: String { Une.cle(genre, oeuvre.id) }
+    static func cle(_ g: Genre, _ id: String) -> String { "\(g == .films ? "film" : "serie"):\(id)" }
 }

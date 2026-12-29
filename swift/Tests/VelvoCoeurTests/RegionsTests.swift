@@ -1,0 +1,105 @@
+import Foundation
+import Testing
+@testable import VelvoCoeur
+
+/// Un fournisseur mondial aux noms inventés, de la forme la plus courante : « EU | FRANCE CINEMA », « AR | MOROCCO », « [FR] ACTION ».
+func fournisseurMondial() throws -> Catalogue {
+    var b = Brut()
+    let themes = ["GENERALE", "CINEMA", "SPORTS", "KIDS"]
+    let pays = ["ALBANIA", "FRANCE", "UK", "SPAIN", "GERMANY", "ITALY"]
+    var noms: [(Genre, String)] = [(.direct, "VIP | UEFA PPV"), (.direct, "VIP | RUGBY PPV")]
+    noms += pays.flatMap { p in themes.map { (Genre.direct, "EU | \(p) \($0)") } }
+    noms += ["AR | MOROCCO", "AR | EGYPT", "AF | SENEGAL", "XXX | FOR ADULTS"].map { (Genre.direct, $0) }
+    noms += ["[EN] ACTION", "[FR] ACTION", "[FR] DRAME", "[FR] COMEDIE"].map { (Genre.films, $0) }
+    for (i, (g, nom)) in noms.enumerated() {
+        b.categories.append((genre: g, cle: "\(i)", nom: nom))
+        for n in 0..<(nom.contains("FRANCE CINEMA") ? 5 : 3) {
+            if g == .direct { b.chaines.append(.init(nom: "Chaîne \(i) \(n)", logo: "http://x/\(i)-\(n).png", categories: ["\(i)"], acces: AccesFlux(flux: "\(i)\(n)"))) }
+            else { b.films.append(.init(nom: "Film \(i) \(n)", affiche: "http://x/f\(i)-\(n).jpg", ajout: Double(i * 10 + n), categories: ["\(i)"], acces: AccesFlux(flux: "\(i)\(n)"))) }
+        }
+    }
+    return try construireCatalogue(b, source: "s")
+}
+
+@Test func laGrandeListeSuitLOrdreDuFournisseurEtGardeSesPrefixes() throws {
+    let r = try fournisseurMondial().regions(.direct)
+    #expect(r.map(\.nom) == ["VIP", "EU", "AR", "AF", "Adultes"])
+    let eu = try #require(r.first { $0.nom == "EU" })
+    #expect(eu.rayons.map(\.nom) == ["Albania", "France", "UK", "Spain", "Germany", "Italy"])
+    #expect(eu.rayons[1].categories.map(\.court) == ["Generale", "Cinéma", "Sports", "Kids"])
+    #expect(eu.rayons[1].rayon.titre == "EU France" && eu.rayons[1].rayon.nombre == 14)
+    #expect(r[0].rayons.count == 1 && r[0].rayons[0].nom == "VIP" && r[0].rayons[0].categories.count == 2)
+}
+
+@Test func lePaysOuvertDOfficeSuitLIPhonePuisLeChoix() throws {
+    let r = try fournisseurMondial().regions(.direct)
+    #expect(r.maison(choisi: nil, region: "FR", langue: "fr")?.rayon.titre == "EU France")
+    #expect(r.maison(choisi: nil, region: "GB", langue: "en")?.rayon.titre == "EU UK")
+    #expect(r.maison(choisi: "AR|", region: "FR", langue: "fr")?.nom == "AR")
+    #expect(r.maison(choisi: "disparu", region: "FR", langue: "fr")?.rayon.titre == "EU France")
+    #expect(r.maison(choisi: nil, region: "ZZ", langue: nil)?.nom == "VIP")
+    #expect([Region]().maison(choisi: nil, region: "FR", langue: "fr") == nil)
+}
+
+@Test func laRechercheComprendLePaysDansLaLangueDeLIPhone() throws {
+    let l = try fournisseurMondial().categories.filter { $0.genre == .direct }
+    let ch = ChercheurDeCategories(langue: Locale(identifier: "fr_FR"))
+    func noms(_ s: String) -> [String] { ch.chercher(s, dans: l).map { "\($0.prefixe ?? "") \($0.nomRayon) \($0.court)".replacingOccurrences(of: "  ", with: " ") } }
+    #expect(noms("maroc") == ["AR Morocco"])
+    #expect(noms("Égypte") == ["AR Egypt"])
+    #expect(noms("angleterre").allSatisfy { $0.hasPrefix("EU UK") } && noms("angleterre").count == 4)
+    #expect(noms("allemagne sport") == ["EU Germany Sports"])
+    #expect(noms("france").count == 4)
+    #expect(noms("etats unis").isEmpty)
+    #expect(noms("  ").isEmpty)
+}
+
+@Test func lesImagesDUnPaysSontDifferentes() throws {
+    let e = Etalage(try fournisseurMondial())
+    let france = try #require(e.rayon(.direct, "EU|france"))
+    let logos = france.categories.compactMap { e.images($0.id).first }
+    #expect(logos.count == 4 && Set(logos).count == 4)
+    #expect(Set(e.images(.direct, rayon: "EU|france")).count == 3)
+    #expect(e.images("inconnue").isEmpty)
+}
+
+@Test func lEtalageRetrouveLeContenuDeChaqueCategorie() throws {
+    let e = Etalage(try fournisseurMondial())
+    let france = try #require(e.rayon(.direct, "EU|france"))
+    let cinema = try #require(france.categories.first { $0.court == "Cinéma" })
+    #expect(e.chaines(categorie: cinema.id).count == 5 && cinema.nombre == 5)
+    #expect(e.chaines(france).count == 14)
+    let fr = try #require(e.rayon(.films, "FR|"))
+    #expect(e.oeuvres(.films, fr).count == 9)
+    #expect(e.oeuvres(.films, fr, limite: 2).map(\.ajout) == e.catalogue.films.filter { $0.categories.contains { $0.contains("FR|") } }.prefix(2).map(\.ajout))
+    #expect(e.catalogue.films.map(\.ajout) == e.catalogue.films.map(\.ajout).sorted(by: >))
+    let c = try #require(e.catalogue.chaines.last)
+    #expect(e.chaine(c.id) == c && e.chaine("rien") == nil)
+}
+
+@Test func leCatalogueRevientIntactDeLIPhone() throws {
+    let c = try fournisseurMondial()
+    let dossier = FileManager.default.temporaryDirectory.appending(path: "velvo-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: dossier) }
+    #expect(relire(dossier) == nil)
+    try garder(c, dans: dossier)
+    try garder(c, dans: dossier) // une seconde fois par-dessus
+    let r = try #require(relire(dossier))
+    #expect(r.chaines == c.chaines && r.films == c.films && r.series == c.series && r.categories == c.categories && r.date == c.date)
+    try FileManager.default.removeItem(at: dossier.appending(path: "films-0.json"))
+    #expect(relire(dossier) == nil, "un catalogue abîmé doit être redemandé")
+}
+
+@Test func unGrosCatalogueResteRapide() throws {
+    var b = Brut()
+    for i in 0..<400 { b.categories.append((genre: .films, cle: "\(i)", nom: "EU | PAYS\(i / 10) THEME \(i % 10)")) }
+    for i in 0..<60_000 { b.films.append(.init(nom: "Un film numéro \(i) (\(1980 + i % 45))", affiche: "http://x/\(i).jpg", ajout: Double(i * 7 % 60_000), categories: ["\(i % 400)"], acces: AccesFlux(flux: "\(i)", ext: "mkv"))) }
+    let c = try construireCatalogue(b, source: "s")
+    let dossier = FileManager.default.temporaryDirectory.appending(path: "velvo-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: dossier) }
+    let h = ContinuousClock()
+    let etalage = h.measure { _ = Etalage(c) }
+    let ecrit = try h.measure { try garder(c, dans: dossier) }
+    let lu = h.measure { #expect(relire(dossier)?.films.count == c.films.count) }
+    print("MESURE 60 000 films : étalage \(etalage), écriture \(ecrit), relecture \(lu)")
+}

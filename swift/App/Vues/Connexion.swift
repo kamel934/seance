@@ -251,7 +251,7 @@ struct FormulaireSource: View {
         let copie = URL.documentsDirectory.appending(path: "liste-\(UUID().uuidString.prefix(8)).m3u")
         do {
             try FileManager.default.copyItem(at: u, to: copie)
-            envoyer(.fichier(chemin: copie.lastPathComponent, nom: u.lastPathComponent))
+            envoyer(.fichier(chemin: copie.lastPathComponent, nom: u.lastPathComponent, guide: nil))
         } catch { erreur = "Ce fichier n’a pas pu être lu." }
     }
 }

@@ -1,0 +1,186 @@
+import ImageIO
+import SwiftUI
+import UIKit
+import VelvoCoeur
+
+/// Une image réduite à sa taille d’affichage et, pour un logo, le fond qui le met en valeur.
+nonisolated final class ImagePrete: Sendable {
+    let image: UIImage
+    let fond: Fond?
+    struct Fond: Sendable { let haut: UIColor, bas: UIColor }
+    init(_ i: UIImage, _ f: Fond?) { (image, fond) = (i, f) }
+}
+
+/// Télécharge, réduit et garde les images : en mémoire pour le défilement, sur l’iPhone pour les prochaines fois.
+nonisolated final class Images: Sendable {
+    static let partage = Images()
+
+    /// `NSCache` se protège lui-même entre plusieurs fils.
+    private nonisolated(unsafe) let memoire: NSCache<NSString, ImagePrete> = {
+        let c = NSCache<NSString, ImagePrete>()
+        c.totalCostLimit = 180 << 20
+        return c
+    }()
+    private let disque: URLCache = {
+        let d = URL.cachesDirectory.appending(path: "images", directoryHint: .isDirectory)
+        return URLCache(memoryCapacity: 0, diskCapacity: 700 << 20, directory: d)
+    }()
+    private let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        (c.urlCache, c.timeoutIntervalForRequest, c.httpMaximumConnectionsPerHost) = (nil, 20, 8)
+        return URLSession(configuration: c)
+    }()
+
+    private func cle(_ u: String, _ pixels: CGFloat, _ logo: Bool) -> NSString { "\(logo ? "L" : "")\(Int(pixels))|\(u)" as NSString }
+
+    func enMemoire(_ u: String, _ pixels: CGFloat, logo: Bool) -> ImagePrete? { memoire.object(forKey: cle(u, pixels, logo)) }
+
+    /// `pixels` : le plus grand côté voulu.
+    @concurrent func charger(_ u: String, _ pixels: CGFloat, logo: Bool) async -> ImagePrete? {
+        let k = cle(u, pixels, logo)
+        if let i = memoire.object(forKey: k) { return i }
+        guard let url = URL(string: u) ?? u.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap(URL.init) else { return nil }
+        let donnees: Data
+        if url.isFileURL { donnees = (try? Data(contentsOf: url)) ?? Data() } else {
+            let q = URLRequest(url: url)
+            if let d = disque.cachedResponse(for: q)?.data { donnees = d } else {
+                guard let (d, r) = try? await session.data(for: q), (r as? HTTPURLResponse)?.statusCode == 200, !d.isEmpty else { return nil }
+                donnees = d
+                // Gardée quoi qu’en dise le serveur : beaucoup de fournisseurs interdisent tout cache par erreur.
+                if let garde = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Cache-Control": "max-age=15552000"]) { disque.storeCachedResponse(CachedURLResponse(response: garde, data: d), for: q) }
+            }
+        }
+        if Task.isCancelled { return nil }
+        guard let cg = reduire(donnees, pixels) else { return nil }
+        let i = ImagePrete(UIImage(cgImage: cg), logo ? fond(cg) : nil)
+        memoire.setObject(i, forKey: k, cost: cg.bytesPerRow * cg.height)
+        return i
+    }
+
+    private func reduire(_ d: Data, _ pixels: CGFloat) -> CGImage? {
+        guard let s = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(s, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
+        ] as CFDictionary)
+    }
+
+    /// Le fond d’un logo, tiré de ses propres couleurs : sombre derrière un logo clair, clair derrière un logo noir, uni derrière un logo qui a déjà le sien.
+    private func fond(_ cg: CGImage) -> ImagePrete.Fond? {
+        let n = 24
+        var p = [UInt8](repeating: 0, count: n * n * 4)
+        let ok = p.withUnsafeMutableBytes { m -> Bool in
+            guard let c = CGContext(data: m.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+            return true
+        }
+        guard ok else { return nil }
+        struct Point { var r = 0.0, g = 0.0, b = 0.0, a = 0.0 }
+        func point(_ i: Int) -> Point {
+            let a = Double(p[i * 4 + 3]) / 255
+            return a < 0.02 ? Point() : Point(r: Double(p[i * 4]) / 255 / a, g: Double(p[i * 4 + 1]) / 255 / a, b: Double(p[i * 4 + 2]) / 255 / a, a: a)
+        }
+        let coins = [0, n - 1, n * (n - 1), n * n - 1].map(point)
+        if coins.allSatisfy({ $0.a > 0.95 }) {
+            // Une image pleine : on prolonge la couleur de ses bords.
+            func bord(_ x: (Point) -> Double) -> Double { coins.map(x).reduce(0, +) / 4 }
+            let c = UIColor(red: bord { $0.r }, green: bord { $0.g }, blue: bord { $0.b }, alpha: 1)
+            return .init(haut: c, bas: c)
+        }
+        var (r, g, b, poids, clarte, plein) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        for i in 0..<(n * n) {
+            let q = point(i)
+            if q.a < 0.3 { continue }
+            let (haut, bas) = (max(q.r, q.g, q.b), min(q.r, q.g, q.b))
+            // Les points les plus colorés donnent la teinte ; le blanc et le noir ne disent rien.
+            let w = q.a * (0.02 + (haut - bas) * (haut - bas))
+            (r, g, b, poids) = (r + q.r * w, g + q.g * w, b + q.b * w, poids + w)
+            clarte += (0.299 * q.r + 0.587 * q.g + 0.114 * q.b) * q.a
+            plein += q.a
+        }
+        guard plein > 0 else { return nil }
+        if clarte / plein < 0.2 { return .init(haut: UIColor(white: 0.93, alpha: 1), bas: UIColor(white: 0.8, alpha: 1)) }
+        var (teinte, saturation, eclat, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        UIColor(red: r / poids, green: g / poids, blue: b / poids, alpha: 1).getHue(&teinte, saturation: &saturation, brightness: &eclat, alpha: &a)
+        let vive = saturation > 0.18
+        return .init(haut: UIColor(hue: vive ? teinte : 0.62, saturation: vive ? min(0.72, saturation) : 0.12, brightness: vive ? 0.4 : 0.3, alpha: 1), bas: UIColor(hue: vive ? teinte : 0.62, saturation: vive ? min(0.8, saturation) : 0.16, brightness: 0.2, alpha: 1))
+    }
+}
+
+/// Montre une image du réseau dès qu’elle est là ; déjà vue, elle apparaît tout de suite.
+struct ImageReseau<V: View>: View {
+    let adresse: String?
+    /// Plus grand côté, en points.
+    let cote: CGFloat
+    var logo = false
+    @ViewBuilder let contenu: (ImagePrete?) -> V
+    @Environment(\.displayScale) private var echelle
+    @State private var prete: (adresse: String, image: ImagePrete)?
+
+    var body: some View {
+        let la = adresse.flatMap { a in prete.flatMap { $0.adresse == a ? $0.image : nil } ?? Images.partage.enMemoire(a, cote * echelle, logo: logo) }
+        contenu(la)
+            .animation(.easeOut(duration: 0.18), value: la == nil)
+            .task(id: adresse) {
+                guard let adresse, prete?.adresse != adresse, let i = await Images.partage.charger(adresse, cote * echelle, logo: logo), !Task.isCancelled else { return }
+                prete = (adresse, i)
+            }
+    }
+}
+
+/// Le logo d’une chaîne, posé sur un fond tiré de ses couleurs ; sans logo, son nom.
+struct TuileLogo: View {
+    let adresse: String?
+    let nom: String
+    var largeur: CGFloat = 96
+    var hauteur: CGFloat = 60
+    var rayon: CGFloat = 14
+
+    var body: some View {
+        ImageReseau(adresse: adresse, cote: largeur, logo: true) { i in
+            ZStack {
+                if let i {
+                    if let f = i.fond { LinearGradient(colors: [Color(f.haut), Color(f.bas)], startPoint: .top, endPoint: .bottom) } else { Teinte.surface }
+                    Image(uiImage: i.image).resizable().interpolation(.high).scaledToFit().padding(.horizontal, largeur * 0.1).padding(.vertical, hauteur * 0.12)
+                } else {
+                    LinearGradient(colors: [Teinte.de(nom), Teinte.de(nom).opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                    Text(nom).font(.velvo(min(15, hauteur * 0.25), .demi)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7).padding(4)
+                }
+            }
+        }
+        .frame(width: largeur, height: hauteur).clipShape(.rect(cornerRadius: rayon)).accessibilityHidden(true)
+    }
+}
+
+/// Une affiche de film ou de série ; sans image, son titre sur une couleur qui lui est propre.
+struct Affiche: View {
+    let adresse: String?
+    let titre: String
+    let largeur: CGFloat
+    var rayon: CGFloat = 12
+    var taille: Taille = .affiche
+
+    var body: some View {
+        ImageReseau(adresse: adresse.map { aLaTaille($0, taille) }, cote: largeur * 1.5) { i in
+            Rectangle().fill(LinearGradient(colors: [Teinte.de(titre), Teinte.de(titre).opacity(0.55)], startPoint: .top, endPoint: .bottom))
+                .overlay {
+                    if let i { Image(uiImage: i.image).resizable().scaledToFill() }
+                    else { Text(titre).font(.velvo(max(13, largeur * 0.12), .demi)).multilineTextAlignment(.center).minimumScaleFactor(0.7).padding(8) }
+                }
+        }
+        .frame(width: largeur, height: largeur * 1.5).clipShape(.rect(cornerRadius: rayon)).accessibilityHidden(true)
+    }
+}
+
+/// Une grande image qui remplit sa place.
+struct Fond: View {
+    let adresse: String?
+    var taille: Taille = .fond
+    var cote: CGFloat = 900
+    var body: some View {
+        ImageReseau(adresse: adresse.map { aLaTaille($0, taille) }, cote: cote) { i in
+            Color.clear.overlay { if let i { Image(uiImage: i.image).resizable().scaledToFill().transition(.opacity) } }.clipped()
+        }
+        .accessibilityHidden(true)
+    }
+}

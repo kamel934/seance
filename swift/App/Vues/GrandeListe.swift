@@ -1,0 +1,195 @@
+import SwiftUI
+import UIKit
+
+/// Un morceau de la liste, sous son titre qui reste collé en haut.
+struct Tranche<L: Identifiable & Equatable>: Identifiable, Equatable where L.ID == String {
+    let id: String
+    var lignes: [L]
+}
+
+/// Où en est une grande liste, et de quoi la faire sauter ailleurs.
+@Observable final class Defilement {
+    /// Le repère de la ligne qui se trouve en haut.
+    fileprivate(set) var repere: String?
+    @ObservationIgnored fileprivate var sauter: ((_ ligne: String?, _ tranche: String?, _ anime: Bool) -> Void)?
+
+    func aller(tranche: String, anime: Bool = false) { sauter?(nil, tranche, anime) }
+    func aller(ligne: String, anime: Bool = true) { sauter?(ligne, nil, anime) }
+    func enHaut() { sauter?(nil, nil, true) }
+}
+
+/// Une longue liste aux hauteurs connues d’avance : elle saute n’importe où d’un coup, sans calculer ce qu’elle ne montre pas.
+struct GrandeListe<L: Identifiable & Equatable, Cellule: View, Titre: View>: UIViewRepresentable where L.ID == String {
+    let tranches: [Tranche<L>]
+    let defilement: Defilement
+    /// La tranche montrée en premier.
+    var depart: String?
+    /// Ce qui se trouve au-dessus de tout et défile avec le reste.
+    var tete: (vue: AnyView, hauteur: CGFloat)?
+    var indicateur = true
+    let hauteur: (L) -> CGFloat
+    let hauteurTitre: (Tranche<L>) -> CGFloat
+    /// Ce que `Defilement.repere` doit dire quand cette ligne est en haut.
+    let repere: (L) -> String
+    @ViewBuilder let cellule: (L) -> Cellule
+    @ViewBuilder let titre: (Tranche<L>) -> Titre
+
+    func makeCoordinator() -> Coordinateur { Coordinateur(self) }
+
+    func makeUIView(context: Context) -> UITableView {
+        let t = Table(frame: .zero, style: .plain)
+        (t.backgroundColor, t.separatorStyle, t.sectionHeaderTopPadding, t.keyboardDismissMode) = (.clear, .none, 0, .onDrag)
+        (t.estimatedRowHeight, t.estimatedSectionHeaderHeight, t.estimatedSectionFooterHeight, t.sectionFooterHeight) = (0, 0, 0, 0)
+        (t.showsVerticalScrollIndicator, t.allowsSelection, t.contentInsetAdjustmentBehavior) = (indicateur, false, .always)
+        // Un bouton posé dans une ligne ne doit jamais retenir le défilement.
+        t.delaysContentTouches = true
+        context.coordinator.brancher(t)
+        return t
+    }
+
+    func updateUIView(_ t: UITableView, context: Context) { context.coordinator.mettre(self, t, anime: context.transaction.animation != nil) }
+
+    /// Une table qui prévient quand elle a trouvé sa taille.
+    final class Table: UITableView {
+        var posee: (() -> Void)?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil, bounds.height > 0 { posee?() }
+        }
+    }
+
+    final class Coordinateur: NSObject, UITableViewDelegate {
+        private var vue: GrandeListe
+        private var source: UITableViewDiffableDataSource<String, String>?
+        private var lignes: [String: L] = [:]
+        private weak var table: UITableView?
+        private var enTete: (UIView & UIContentView)?
+        /// Le saut du départ, refait tant que l’écran n’a pas fini de se poser.
+        private var depart: (tranche: String, jusque: Date)?
+
+        init(_ v: GrandeListe) { vue = v }
+
+        func brancher(_ t: Table) {
+            table = t
+            t.register(UITableViewCell.self, forCellReuseIdentifier: "ligne")
+            t.register(UITableViewHeaderFooterView.self, forHeaderFooterViewReuseIdentifier: "titre")
+            source = UITableViewDiffableDataSource(tableView: t) { [weak self] t, ip, id in
+                let c = t.dequeueReusableCell(withIdentifier: "ligne", for: ip)
+                c.backgroundConfiguration = .clear()
+                if let self, let l = lignes[id] { c.contentConfiguration = UIHostingConfiguration { vue.cellule(l) }.margins(.all, 0).minSize(width: 0, height: 0) }
+                return c
+            }
+            source?.defaultRowAnimation = .fade
+            t.delegate = self
+            suivreLesOrdres()
+            t.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (t: Table, _) in t.reloadData() }
+            depart = vue.depart.map { ($0, .distantFuture) }
+            t.posee = { [weak self] in self?.poser() }
+            remplir(anime: false)
+        }
+
+        private func suivreLesOrdres() {
+            vue.defilement.sauter = { [weak self] ligne, tranche, anime in
+                self?.depart = nil
+                self?.sauter(ligne, tranche, anime)
+            }
+        }
+
+        private func poser() {
+            guard let d = depart else { return }
+            if d.jusque == .distantFuture { depart = (d.tranche, Date().addingTimeInterval(0.8)) } else if Date() > d.jusque { return depart = nil }
+            sauter(nil, d.tranche, false)
+        }
+
+        func mettre(_ v: GrandeListe, _ t: UITableView, anime: Bool) {
+            let avant = vue
+            vue = v
+            if avant.defilement !== v.defilement { suivreLesOrdres() }
+            poserTete(t)
+            if avant.tranches != v.tranches { remplir(anime: anime) }
+            // Un titre collé garde sinon ce qu’il montrait à son arrivée.
+            for s in vue.tranches.indices { if let h = t.headerView(forSection: s) { habiller(h, s) } }
+        }
+
+        private func poserTete(_ t: UITableView) {
+            guard let tete = vue.tete else { return t.tableHeaderView = nil }
+            let c = UIHostingConfiguration { tete.vue }.margins(.all, 0).minSize(width: 0, height: 0)
+            if let enTete { enTete.configuration = c } else { enTete = c.makeContentView() }
+            guard let enTete, t.tableHeaderView !== enTete || enTete.frame.height != tete.hauteur else { return }
+            enTete.frame = CGRect(x: 0, y: 0, width: t.bounds.width, height: tete.hauteur)
+            t.tableHeaderView = enTete
+        }
+
+        private func remplir(anime: Bool) {
+            guard let source, let table else { return }
+            if table.tableHeaderView == nil { poserTete(table) }
+            let avant = lignes
+            let connues = Set(source.snapshot().sectionIdentifiers)
+            lignes = Dictionary(vue.tranches.flatMap(\.lignes).map { ($0.id, $0) }) { a, _ in a }
+            var s = NSDiffableDataSourceSnapshot<String, String>()
+            s.appendSections(vue.tranches.map(\.id))
+            for t in vue.tranches { s.appendItems(t.lignes.map(\.id), toSection: t.id) }
+            let changees = lignes.compactMap { id, l in avant[id].map { $0 != l } == true ? id : nil }
+            if !changees.isEmpty { s.reconfigureItems(changees) }
+            // Rien en commun avec ce que l’on montrait : inutile de chercher ce qui a bougé.
+            if connues.isDisjoint(with: vue.tranches.map(\.id)) { source.applySnapshotUsingReloadData(s) } else { source.apply(s, animatingDifferences: anime) }
+            suivre(table)
+        }
+
+        // MARK: Sauter et suivre
+
+        private func hauteurCollee(_ section: Int) -> CGFloat { vue.tranches.indices.contains(section) ? vue.hauteurTitre(vue.tranches[section]) : 0 }
+
+        private func sauter(_ ligne: String?, _ tranche: String?, _ anime: Bool) {
+            guard let table, let source else { return }
+            var y = -table.adjustedContentInset.top
+            if let ligne {
+                guard let ip = source.indexPath(for: ligne) else { return }
+                y += table.rectForRow(at: ip).minY - hauteurCollee(ip.section)
+            } else if let tranche {
+                guard let s = vue.tranches.firstIndex(where: { $0.id == tranche }) else { return }
+                y += table.rect(forSection: s).minY
+            }
+            let fond = table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height
+            y = max(-table.adjustedContentInset.top, min(y, fond))
+            if abs(y - table.contentOffset.y) > 0.5 { table.setContentOffset(CGPoint(x: 0, y: y), animated: anime) }
+            suivre(table)
+        }
+
+        private func suivre(_ t: UITableView) {
+            guard !vue.tranches.isEmpty else { return }
+            let haut = t.contentOffset.y + t.adjustedContentInset.top
+            // Sous le titre collé : c’est la première ligne que l’on voit vraiment.
+            let section = t.indexPathForRow(at: CGPoint(x: 10, y: haut + 1))?.section ?? 0
+            let ip = t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 6)) ?? t.indexPathForRow(at: CGPoint(x: 10, y: haut + hauteurCollee(section) + 60))
+            guard let ip, vue.tranches.indices.contains(ip.section), vue.tranches[ip.section].lignes.indices.contains(ip.row) else { return }
+            let r = vue.repere(vue.tranches[ip.section].lignes[ip.row])
+            if vue.defilement.repere != r { vue.defilement.repere = r }
+        }
+
+        func scrollViewDidScroll(_ s: UIScrollView) { if let t = s as? UITableView { suivre(t) } }
+        func scrollViewWillBeginDragging(_: UIScrollView) { depart = nil }
+
+        // MARK: Table
+
+        func tableView(_: UITableView, heightForRowAt ip: IndexPath) -> CGFloat {
+            guard vue.tranches.indices.contains(ip.section), vue.tranches[ip.section].lignes.indices.contains(ip.row) else { return 0 }
+            return vue.hauteur(vue.tranches[ip.section].lignes[ip.row])
+        }
+        func tableView(_: UITableView, heightForHeaderInSection s: Int) -> CGFloat { max(hauteurCollee(s), .leastNormalMagnitude) }
+        func tableView(_ t: UITableView, viewForHeaderInSection s: Int) -> UIView? {
+            guard vue.tranches.indices.contains(s), hauteurCollee(s) > 1 else { return nil }
+            let h = t.dequeueReusableHeaderFooterView(withIdentifier: "titre")
+            h?.backgroundConfiguration = .clear()
+            if let h { habiller(h, s) }
+            return h
+        }
+        private func habiller(_ h: UITableViewHeaderFooterView, _ s: Int) {
+            let t = vue.tranches[s]
+            h.contentConfiguration = UIHostingConfiguration { vue.titre(t) }.margins(.all, 0).minSize(width: 0, height: 0)
+        }
+    }
+}
+
+/// Combien le texte grandit avec les réglages de l’iPhone : les lignes grandissent d’autant.
+func agrandi(_ h: CGFloat) -> CGFloat { max(h, min(h * 1.6, UIFontMetrics.default.scaledValue(for: h))).rounded() }

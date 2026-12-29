@@ -1,0 +1,336 @@
+import SwiftUI
+import VelvoCoeur
+
+/// Une ligne de l’Annuaire. Un même pays peut s’y trouver deux fois : en haut, et à sa place dans sa région.
+nonisolated enum LigneAnnuaire: Identifiable, Equatable {
+    case region(Region)
+    case pays(PaysVu)
+    case categorie(CategorieVue)
+    case trouvees(Int)
+
+    /// Le bloc du haut.
+    static let maison = "maison"
+    var id: String {
+        switch self {
+        case let .region(r): "r/\(r.id)"
+        case let .pays(p): "p/\(p.bloc)/\(p.rayon.id)"
+        case let .categorie(k): "c/\(k.bloc)/\(k.categorie.id)"
+        case .trouvees: "trouvees"
+        }
+    }
+    static func == (a: Self, b: Self) -> Bool {
+        switch (a, b) {
+        case let (.region(x), .region(y)): x.id == y.id && x.rayons.count == y.rayons.count
+        case let (.pays(x), .pays(y)): x == y
+        case let (.categorie(x), .categorie(y)): x == y
+        case let (.trouvees(x), .trouvees(y)): x == y
+        default: false
+        }
+    }
+}
+nonisolated struct PaysVu: Equatable {
+    var genre: Genre, rayon: RayonVu
+    /// « maison » pour celui du haut, sinon sa région.
+    var bloc: String
+    var ouvert: Bool
+    var images: [String]
+    var maison: Bool { bloc == LigneAnnuaire.maison }
+}
+nonisolated struct CategorieVue: Equatable {
+    var categorie: Categorie
+    var bloc: String
+    var epinglee: Bool
+    var images: [String]
+    var derniere = false
+    /// Dans les résultats, on rappelle le pays.
+    var avecPays = false
+}
+/// Le 7 : tout le catalogue dans une seule grande liste. Le pays de l’utilisateur est ouvert en haut, les autres se déplient sur place.
+struct Annuaire: View {
+    let genre: Genre
+    @Environment(Modele.self) private var modele
+    @Environment(Navigation.self) private var navigation
+    @State private var defilement = Defilement()
+    @State private var ouverts: Set<String> = []
+    @State private var maisonFermee = false
+    @State private var saisie = ""
+    @FocusState private var cherche: Bool
+
+    var body: some View {
+        let regions = modele.etalage.regions(genre), maison = modele.maisons[genre]
+        ZStack {
+            if regions.isEmpty { vide } else {
+                GrandeListe(
+                    tranches: [Tranche(id: cherchee.isEmpty ? "tout" : "resultats", lignes: cherchee.isEmpty ? tout(regions, maison) : resultats(regions))],
+                    defilement: defilement, tete: (AnyView(tete), agrandi(130)),
+                    hauteur: { l in
+                        switch l {
+                        case .region: agrandi(66)
+                        case .pays: agrandi(78)
+                        case let .categorie(k): agrandi(70) + (k.derniere ? 16 : 0)
+                        case .trouvees: agrandi(44)
+                        }
+                    },
+                    hauteurTitre: { $0.id == "tout" && regions.count > 1 ? 58 : 0 },
+                    repere: { l in
+                        switch l {
+                        case let .region(r): r.id
+                        case let .pays(p): p.bloc
+                        case let .categorie(k): k.bloc
+                        case .trouvees: ""
+                        }
+                    },
+                    cellule: { l in ligne(l).environment(modele).environment(navigation) },
+                    titre: { _ in Prefixes(regions: regions, maison: maison, defilement: defilement) })
+                    .ignoresSafeArea()
+                    .overlay(alignment: .top) { CacheHeure() }
+            }
+        }
+        .background(Teinte.fond)
+        .toolbarVisibility(.hidden, for: .navigationBar)
+        .navigationTitle(genre.nom)
+        .sensoryFeedback(.selection, trigger: ouverts).sensoryFeedback(.selection, trigger: maisonFermee)
+    }
+
+    private var cherchee: String { saisie.trimmingCharacters(in: .whitespaces) }
+
+    // MARK: Lignes
+
+    private func tout(_ regions: [Region], _ maison: RayonVu?) -> [LigneAnnuaire] {
+        var l: [LigneAnnuaire] = []
+        // Un seul rayon : ses catégories suffisent, sans rien à déplier.
+        if regions.count == 1, let seul = regions[0].rayons.first, regions[0].rayons.count == 1 { return bloc(seul, LigneAnnuaire.maison, ouvert: true) }
+        if let maison { l += bloc(maison, LigneAnnuaire.maison, ouvert: !maisonFermee) }
+        for r in regions {
+            if r.rayons.count > 1 { l.append(.region(r)) }
+            for x in r.rayons { l += bloc(x, r.id, ouvert: ouverts.contains(x.id)) }
+        }
+        return l
+    }
+
+    private func bloc(_ r: RayonVu, _ bloc: String, ouvert: Bool) -> [LigneAnnuaire] {
+        let pays = LigneAnnuaire.pays(PaysVu(genre: genre, rayon: r, bloc: bloc, ouvert: ouvert, images: modele.etalage.images(genre, rayon: r.id)))
+        if !ouvert { return [pays] }
+        let l = modele.rangees(r)
+        return [pays] + l.enumerated().map { i, k in .categorie(vue(k, bloc, derniere: i == l.count - 1)) }
+    }
+
+    private func vue(_ k: Categorie, _ bloc: String, derniere: Bool = false, avecPays: Bool = false) -> CategorieVue {
+        CategorieVue(categorie: k, bloc: bloc, epinglee: modele.prefs.epinglees.contains(k.id), images: modele.etalage.images(k.id), derniere: derniere, avecPays: avecPays)
+    }
+
+    private func resultats(_ regions: [Region]) -> [LigneAnnuaire] {
+        let l = modele.chercheur.chercher(cherchee, dans: regions.rayons.flatMap(\.categories))
+        return [.trouvees(l.count)] + l.map { .categorie(vue($0, "resultats", avecPays: true)) }
+    }
+
+    @ViewBuilder private func ligne(_ l: LigneAnnuaire) -> some View {
+        switch l {
+        case let .region(r):
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(r.nom).font(.velvo(28, .gras))
+                Text("\(r.rayons.count)").font(.velvo(20, .moyen)).foregroundStyle(Teinte.secondaire)
+                Spacer()
+            }
+            .padding(.horizontal, marge).padding(.bottom, 8).frame(maxHeight: .infinity, alignment: .bottom)
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+        case let .pays(p): LignePays(p: p) { basculer(p) }
+        case let .categorie(k): LigneCategorie(k: k, genre: genre)
+        case let .trouvees(n):
+            Text(n == 0 ? "Aucune catégorie à ce nom" : n == 1 ? "1 catégorie trouvée" : n == 200 ? "Plus de 200 catégories trouvées" : "\(n) catégories trouvées")
+                .font(.velvo(16)).foregroundStyle(Teinte.secondaire).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, marge)
+        }
+    }
+
+    private func basculer(_ p: PaysVu) {
+        withAnimation(.snappy) {
+            if p.maison { maisonFermee.toggle() } else if ouverts.remove(p.rayon.id) == nil { ouverts.insert(p.rayon.id) }
+        }
+    }
+
+    // MARK: Haut de la page
+
+    private var tete: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text(genre.nom).font(.velvo(36, .gras)).tracking(-0.8).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if genre == .direct { BoutonRond(icone: "heart", nom: "Mes chaînes") { navigation.aller(.favoris) } }
+                else { BoutonRond(icone: "bookmark", nom: "Ma liste") { navigation.aller(.maListe) } }
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium)).foregroundStyle(Teinte.secondaire)
+                TextField("Chercher un pays, une catégorie", text: $saisie, prompt: Text("Chercher un pays, une catégorie").foregroundStyle(Teinte.secondaire))
+                    .font(.velvo(18)).focused($cherche).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+                if !saisie.isEmpty {
+                    Button("Effacer", systemImage: "xmark.circle.fill") { saisie = "" }.labelStyle(.iconOnly).foregroundStyle(Teinte.secondaire).frame(width: 40, height: 44)
+                }
+            }
+            .padding(.leading, 16).padding(.trailing, saisie.isEmpty ? 16 : 4).frame(height: 50).background(Teinte.surface, in: .capsule)
+            .contentShape(.capsule).onTapGesture { cherche = true }
+        }
+        .padding(.horizontal, marge).frame(maxHeight: .infinity, alignment: .center)
+        .environment(modele).environment(navigation)
+    }
+
+    @ViewBuilder private var vide: some View {
+        VStack(spacing: 0) {
+            tete.frame(height: 130)
+            Spacer()
+            if modele.chargement {
+                VStack(spacing: 16) {
+                    ProgressView().controlSize(.large)
+                    Text(genre == .direct ? "Tes chaînes arrivent" : genre == .films ? "Tes films arrivent" : "Tes séries arrivent").font(.velvo(17)).foregroundStyle(Teinte.secondaire)
+                }
+            } else if let e = modele.erreur {
+                Rien(icone: "wifi.exclamationmark", titre: "Rien à montrer pour l’instant", detail: e, bouton: ("Réessayer", { modele.sources.forEach { modele.actualiser($0) } }))
+            } else {
+                Rien(icone: genre == .direct ? "tv" : "film", titre: genre == .direct ? "Aucune chaîne" : genre == .films ? "Aucun film" : "Aucune série", detail: "Ta source n’en propose pas.")
+            }
+            Spacer()
+            Spacer()
+        }
+    }
+}
+
+/// Cache ce qui défile derrière l’heure et la batterie.
+struct CacheHeure: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 0).background(Teinte.fond, ignoresSafeAreaEdges: .top)
+            Spacer(minLength: 0)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// Les préfixes du fournisseur, toujours sous la main : toucher l’un d’eux y descend d’un coup.
+private struct Prefixes: View {
+    let regions: [Region]
+    let maison: RayonVu?
+    let defilement: Defilement
+
+    var body: some View {
+        let actif = defilement.repere
+        ScrollViewReader { lecteur in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    if let maison { pastille(maison.nom, icone: "location.fill", LigneAnnuaire.maison, actif) { defilement.enHaut() } }
+                    ForEach(regions) { r in
+                        pastille(r.nom, icone: nil, r.id, actif) { defilement.aller(ligne: r.rayons.count > 1 ? "r/\(r.id)" : "p/\(r.id)/\(r.rayons[0].id)") }
+                    }
+                }
+                .padding(.horizontal, marge)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: actif) { if let actif { withAnimation(.snappy) { lecteur.scrollTo(actif, anchor: .center) } } }
+        }
+        .frame(maxHeight: .infinity)
+        .background(alignment: .top) { LinearGradient(stops: [.init(color: Teinte.fond, location: 0.86), .init(color: Teinte.fond.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom) }
+    }
+
+    private func pastille(_ nom: String, icone: String?, _ id: String, _ actif: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icone { Image(systemName: icone).font(.system(size: 13, weight: .semibold)) }
+                Text(nom).font(.velvo(17, .demi))
+            }
+            .foregroundStyle(id == actif ? Teinte.encre : .white).padding(.horizontal, 16).frame(height: 40)
+            .background(id == actif ? .white : Teinte.surface, in: .capsule).contentShape(.capsule)
+        }
+        .buttonStyle(Appui()).id(id).accessibilityAddTraits(id == actif ? .isSelected : [])
+    }
+}
+
+/// Un pays : fermé, une ligne et trois images ; ouvert, l’en-tête de son bloc.
+private struct LignePays: View {
+    let p: PaysVu
+    let basculer: () -> Void
+    @Environment(Modele.self) private var modele
+
+    var body: some View {
+        Button(action: basculer) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        if p.maison, !p.rayon.rayon.nom.isEmpty, let x = p.rayon.rayon.prefixe { Text(x).font(.velvo(25, .moyen)).foregroundStyle(Teinte.secondaire) }
+                        Text(p.rayon.nom).font(.velvo(p.maison ? 25 : 20, p.maison ? .gras : .demi)).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    Text(p.rayon.categories.count > 1 ? "\(p.rayon.categories.count) catégories" : p.genre.compter(p.rayon.rayon.nombre)).font(.velvo(15)).foregroundStyle(Teinte.secondaire)
+                }
+                Spacer(minLength: 6)
+                if !p.ouvert { images.transition(.opacity) }
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Teinte.secondaire).rotationEffect(.degrees(p.ouvert ? 90 : 0)).frame(width: 18)
+            }
+            .padding(.horizontal, p.ouvert ? 28 : marge).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .background { UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous).fill(Teinte.bloc).padding(.horizontal, 12).padding(.top, 4).opacity(p.ouvert ? 1 : 0) }
+        .animation(.snappy(duration: 0.28), value: p.ouvert)
+        .contextMenu { if !p.maison { Button("Toujours ouvrir en premier", systemImage: "location") { modele.habiter(p.genre, p.rayon) } } }
+        .accessibilityHint(p.ouvert ? "Replie ses catégories" : "Déplie ses catégories")
+    }
+
+    private var images: some View {
+        HStack(spacing: 5) {
+            ForEach(p.images.prefix(3), id: \.self) { u in
+                if p.genre == .direct { TuileLogo(adresse: u, nom: "", largeur: 54, hauteur: 42, rayon: 11) } else { Affiche(adresse: u, titre: "", largeur: 34, rayon: 6, taille: .vignette) }
+            }
+        }
+    }
+}
+
+/// Une catégorie, avec de quoi la reconnaître d’un coup d’œil.
+struct LigneCategorie: View {
+    let k: CategorieVue
+    let genre: Genre
+    @Environment(Modele.self) private var modele
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { navigation.aller(.categorie(genre, k.categorie.id)) } label: {
+                HStack(spacing: 14) {
+                    images
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(k.categorie.court.isEmpty ? k.categorie.nom : k.categorie.court).font(.velvo(18, .demi)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(detail).font(.velvo(15)).foregroundStyle(Teinte.secondaire).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxHeight: .infinity).contentShape(.rect)
+            }
+            .buttonStyle(Appui())
+            Button { withAnimation(.snappy) { modele.prefs.epingler(k.categorie.id) } } label: {
+                Image(systemName: k.epinglee ? "pin.fill" : "pin").font(.system(size: 17, weight: .medium)).foregroundStyle(k.epinglee ? .white : .white.opacity(0.42)).frame(width: 44).frame(maxHeight: .infinity).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityLabel(k.epinglee ? "Ne plus épingler" : "Épingler en haut").sensoryFeedback(.impact(weight: .light), trigger: k.epinglee)
+        }
+        .padding(.leading, 26).padding(.trailing, 16).padding(.bottom, k.derniere ? 16 : 0)
+        .background { if !k.avecPays { UnevenRoundedRectangle(bottomLeadingRadius: k.derniere ? 26 : 0, bottomTrailingRadius: k.derniere ? 26 : 0, style: .continuous).fill(Teinte.bloc).padding(.horizontal, 12).padding(.bottom, k.derniere ? 8 : 0) } }
+        .contextMenu {
+            Button(k.epinglee ? "Ne plus épingler" : "Épingler en haut", systemImage: k.epinglee ? "pin.slash" : "pin") { modele.prefs.epingler(k.categorie.id) }
+            Button("Masquer", systemImage: "eye.slash") {
+                withAnimation(.snappy) { modele.prefs.masquer(k.categorie.id) }
+                modele.refaire()
+            }
+        }
+    }
+
+    private var detail: String {
+        let n = genre.compter(k.categorie.nombre)
+        guard k.avecPays else { return n }
+        let ou = [k.categorie.prefixe, k.categorie.nomRayon.isEmpty ? nil : k.categorie.nomRayon].compactMap { $0 }.joined(separator: " ")
+        return ou.isEmpty ? n : "\(ou), \(n)"
+    }
+
+    @ViewBuilder private var images: some View {
+        if genre == .direct { TuileLogo(adresse: k.images.first, nom: k.categorie.court, largeur: 88, hauteur: 54, rayon: 13) } else {
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { i in
+                    if k.images.indices.contains(i) { Affiche(adresse: k.images[i], titre: "", largeur: 35, rayon: 6, taille: .vignette) } else { RoundedRectangle(cornerRadius: 6).fill(Teinte.surface).frame(width: 35, height: 52.5) }
+                }
+            }
+        }
+    }
+}

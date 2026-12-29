@@ -94,7 +94,7 @@ struct FicheComplete: Equatable {
     /// Les autres films de la saga présents au catalogue.
     func chargerSaga(_ s: FicheTmdb.Saga) async {
         guard let cleTmdb, sagas[s.id] == nil, let l = try? await Tmdb(cle: cleTmdb).saga(s.id) else { return }
-        sagas[s.id] = reunirSaga(l, dans: modele.catalogue.films)
+        sagas[s.id] = reunirSaga(l, dans: modele.etalage.catalogue.films)
     }
 
     /// Titres, images et résumés français des épisodes d’une saison.
