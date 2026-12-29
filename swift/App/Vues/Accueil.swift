@@ -133,77 +133,75 @@ private struct RangeeSoir: View {
     }
 }
 
-/// Cinq titres en grand ; la page prend la couleur de celui que l’on regarde.
+/// Cinq affiches en grand, entières ; la page prend la couleur de celle que l’on regarde.
 private struct Vedette: View {
     let titres: [Une]
     @Binding var couleur: Color
     @State private var ici: String?
+    @State private var ecran: CGFloat = 440
+    @Environment(Modele.self) private var modele
+    @Environment(Navigation.self) private var navigation
+
+    private let largeur: CGFloat = 308
+    private var u: Une? { titres.first { $0.id == ici } ?? titres.first }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 18) {
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 12) {
+                LazyHStack(spacing: 16) {
                     ForEach(titres) { u in
-                        UneEnGrand(u: u).containerRelativeFrame(.horizontal)
-                            .scrollTransition { c, p in c.scaleEffect(p.isIdentity ? 1 : 0.95).opacity(p.isIdentity ? 1 : 0.55) }
+                        affiche(u).scrollTransition { c, p in c.scaleEffect(1 - 0.09 * abs(p.value)).opacity(1 - 0.4 * abs(p.value)) }
                     }
                 }
                 .scrollTargetLayout()
             }
-            .contentMargins(.horizontal, 26, for: .scrollContent)
+            .contentMargins(.horizontal, max(marge, (ecran - largeur) / 2), for: .scrollContent)
             .scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden).scrollClipDisabled().scrollPosition(id: $ici)
-            HStack(spacing: 7) { ForEach(titres) { u in Capsule().fill(.white.opacity(u.id == (ici ?? titres.first?.id) ? 1 : 0.35)).frame(width: u.id == (ici ?? titres.first?.id) ? 18 : 6, height: 6) } }
-                .animation(.snappy, value: ici).accessibilityHidden(true)
+            .frame(height: largeur * 1.5)
+            if let u { legende(u) }
         }
-        .task(id: ici ?? titres.first?.id) {
-            let u = titres.first { $0.id == ici } ?? titres.first
-            guard let a = u?.oeuvre.affiche, let c = await Images.partage.charger(aLaTaille(a, .affiche), 500, logo: false)?.couleur, !Task.isCancelled else { return }
-            withAnimation(.smooth(duration: 0.6)) { couleur = Color(c) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { ecran = $0 }
+        .sensoryFeedback(.selection, trigger: ici)
+        .task(id: u?.id) {
+            guard let u else { return }
+            if let a = u.oeuvre.affiche, let c = await Images.partage.charger(aLaTaille(a, .affiche), 500, logo: false)?.couleur, !Task.isCancelled { withAnimation(.smooth(duration: 0.6)) { couleur = Color(c) } }
+            // La fiche se prépare pendant que l’on regarde.
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { await modele.fiches.charger(u.genre, u.oeuvre) }
         }
     }
-}
 
-private struct UneEnGrand: View {
-    let u: Une
-    @Environment(Modele.self) private var modele
-    @Environment(Navigation.self) private var navigation
+    private func affiche(_ u: Une) -> some View {
+        Button { navigation.aller(.oeuvre(u.genre, u.oeuvre.id)) } label: {
+            ZStack {
+                Affiche(adresse: u.oeuvre.affiche, titre: u.oeuvre.titre, largeur: largeur, rayon: 22)
+                Fond(adresse: u.oeuvre.affiche, taille: .plein, cote: 640).frame(width: largeur, height: largeur * 1.5).clipShape(.rect(cornerRadius: 22))
+            }
+            .shadow(color: .black.opacity(0.4), radius: 26, y: 16)
+        }
+        .buttonStyle(Appui()).accessibilityLabel(u.oeuvre.titre).contextMenu { MenuOeuvre(u: u) }
+    }
 
-    var body: some View {
+    private func legende(_ u: Une) -> some View {
         let o = u.oeuvre, la = modele.prefs.maListe.contains(u.cle)
         let genres = (modele.fiches[u.genre, o]?.fiche.genres ?? o.genres ?? []).prefix(2).joined(separator: ", ")
-        Button { navigation.aller(.oeuvre(u.genre, o.id)) } label: {
-            ZStack {
-                Teinte.de(o.titre)
-                Fond(adresse: o.affiche, taille: .affiche, cote: 500)
-                Fond(adresse: o.affiche, taille: .plein, cote: 640)
-                LinearGradient(stops: [.init(color: .clear, location: 0.46), .init(color: .black.opacity(0.62), location: 0.74), .init(color: .black.opacity(0.9), location: 1)], startPoint: .top, endPoint: .bottom)
+        return VStack(spacing: 5) {
+            Text(o.titre).font(.velvo(25, .gras)).tracking(-0.5).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 10) {
+                if let a = o.annee { Text(String(a)) }
+                if !genres.isEmpty { Text(genres).lineLimit(1) } else if u.genre == .series { Text("Série") }
+                if let n = o.note, n > 0 { Note(n: n) }
             }
-            .aspectRatio(2 / 3, contentMode: .fit)
-        }
-        .buttonStyle(Appui()).accessibilityLabel(o.titre)
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 6) {
-                Text(o.titre).font(.velvo(27, .gras)).tracking(-0.5).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).shadow(color: .black.opacity(0.5), radius: 10)
-                HStack(spacing: 10) {
-                    if let a = o.annee { Text(String(a)) }
-                    if !genres.isEmpty { Text(genres).lineLimit(1) } else if u.genre == .series { Text("Série") }
-                    if let n = o.note, n > 0 { Note(n: n) }
+            .font(.velvo(16, .moyen)).foregroundStyle(.white.opacity(0.8)).frame(minHeight: 22)
+            HStack(spacing: 10) {
+                Button { Task { await modele.lecture.oeuvre(u) } } label: { Label("Lecture", systemImage: "play.fill") }.buttonStyle(BoutonPlein())
+                Button { withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) } } label: {
+                    Image(systemName: la ? "checkmark" : "plus").font(.system(size: 20, weight: .semibold)).contentTransition(.symbolEffect(.replace)).frame(width: 54, height: 54).contentShape(.circle)
                 }
-                .font(.velvo(15, .moyen)).foregroundStyle(.white.opacity(0.86))
-                HStack(spacing: 10) {
-                    Button { Task { await modele.lecture.oeuvre(u) } } label: { Label("Lecture", systemImage: "play.fill") }.buttonStyle(BoutonPlein())
-                    Button { withAnimation(.snappy) { modele.prefs.basculerListe(u.cle) } } label: {
-                        Image(systemName: la ? "checkmark" : "plus").font(.system(size: 20, weight: .semibold)).contentTransition(.symbolEffect(.replace)).frame(width: 54, height: 54).contentShape(.circle)
-                    }
-                    .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(la ? "Retirer de Ma liste" : "Ajouter à Ma liste").sensoryFeedback(.impact(weight: .light), trigger: la)
-                }
-                .padding(.top, 8)
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(la ? "Retirer de Ma liste" : "Ajouter à Ma liste").sensoryFeedback(.impact(weight: .light), trigger: la)
             }
-            .padding(18)
+            .frame(width: largeur).padding(.top, 10)
         }
-        .clipShape(.rect(cornerRadius: 26))
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
-        .contextMenu { MenuOeuvre(u: u) }
-        .task(id: u.id) { await modele.fiches.charger(u.genre, o) }
+        .padding(.horizontal, marge).frame(maxWidth: .infinity).id(u.id).transition(.opacity).animation(.easeOut(duration: 0.2), value: u.id)
     }
 }

@@ -3,19 +3,25 @@
 Chaînes en direct, films et séries sur iPhone, depuis un compte Xtream Codes, un lien M3U ou un fichier.
 De « velours », celui des fauteuils et des rideaux de cinéma.
 
-## Essayer sur l’iPhone
+L’appli est écrite en Swift, pour iOS 26. Elle se trouve dans `swift/`.
+La première version, en Expo, reste dans `src/` : ses règles servent de référence aux essais.
 
-1. Installer Expo Go depuis l’App Store et s’y connecter avec un compte Expo gratuit.
-2. Sur le PC, dans ce dossier : `npx expo login`, avec le même compte, puis `npx expo start`.
-3. iPhone et PC sur le même Wi-Fi, scanner le QR code avec l’appareil photo.
+## L’installer
 
-Dans Expo Go, il manque deux choses : le lecteur VLC (films MKV) et le Chromecast. AirPlay y est.
-
-## Version complète
-
-`.github/workflows/iphone.yml` la compile sur un Mac de GitHub, à la demande (`gh workflow run iphone.yml`).
+Chaque envoi sur la branche `swift` compile l’appli sur un Mac de GitHub (`.github/workflows/swift.yml`).
 Le fichier `Velvo.ipa` obtenu n’est pas signé : il se signe avec un certificat développeur, puis s’installe.
 Sans abonnement développeur, l’installation est à refaire tous les 7 jours.
+
+Sur un Mac, avec Xcode 26 :
+
+```sh
+cd swift
+brew install xcodegen cocoapods
+xcodegen generate && pod install
+open Velvo.xcworkspace
+```
+
+Sans `pod install`, l’appli se compile aussi, sans VLC ni Chromecast : ouvrir alors `Velvo.xcodeproj`.
 
 ## Fiches détaillées
 
@@ -26,14 +32,15 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 | Commande | Rôle |
 | --- | --- |
-| `npx vitest run` | le cœur : listes, titres, guide, reprise, télé |
-| `npx expo export -p web` puis `npx playwright test` | l’appli entière, dans un navigateur |
-| `npx tsc --noEmit` et `npx eslint .` | types et style |
+| `swift test --package-path swift` | le cœur : listes, titres, rangement par pays, guide, reprise, télé, téléchargements |
+| cible `VelvoEssais` | l’appli entière dans un iPhone simulé, une photo par écran |
 
-`node faux-serveur/serveur.ts` lance un faux fournisseur, avec des titres inventés. Compte `demo`, mot de passe `secret`.
+`node faux-serveur/serveur.ts 8123 400` lance un faux fournisseur, avec des titres inventés. Compte `demo`, mot de passe `secret`.
+Ajouter `monde` à la fin donne un catalogue de grand fournisseur, avec tous les pays.
 
 ## Où est quoi
 
-- `src/domaine` : les règles, sans écran ni téléphone
-- `src/etat` : ce que l’appli garde et télécharge
-- `src/app`, `src/ecrans`, `src/composants` : ce que l’on voit
+- `swift/Sources/VelvoCoeur` : les règles, sans écran ni téléphone
+- `swift/App/Etat` : ce que l’appli garde et télécharge
+- `swift/App/Lecteur` : le lecteur de l’iPhone, VLC et le Chromecast
+- `swift/App/Vues` : ce que l’on voit
