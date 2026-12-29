@@ -30,7 +30,7 @@ jobs:
       - run: brew install xcodegen > /dev/null && xcodegen generate
       - name: Compiler
         run: |
-          xcodebuild build-for-testing -project Velvo.xcodeproj -scheme Velvo -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO > compilation.log 2>&1 \
+          xcodebuild build-for-testing -project Velvo.xcodeproj -scheme Velvo -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
           grep -E 'warning:' compilation.log | grep -v appintents | sort -u | head -40
