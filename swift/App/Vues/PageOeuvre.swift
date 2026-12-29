@@ -362,8 +362,8 @@ struct ChoixVersion: View {
                     Button {
                         modele.prefs.versions[cle] = v.signature
                         fermer()
-                    } label: { LigneVersion(v: v, active: v.signature == actuelle?.signature, memeLangue: l.memeLangue) }
-                    .listRowBackground(Color.white.opacity(0.07))
+                    } label: { LigneChoix(l.nommer(v, source: modele.nomSource), v.signature == actuelle?.signature) }
+                    .accessibilityAddTraits(v.signature == actuelle?.signature ? .isSelected : []).listRowBackground(Color.white.opacity(0.07))
                 }
             }
             .scrollContentBackground(.hidden)
@@ -374,22 +374,24 @@ struct ChoixVersion: View {
     }
 }
 
-struct LigneVersion: View {
-    let v: Version
+/// Un choix parmi d’autres : son nom, ce qui le précise, et une coche pour celui qui est pris.
+struct LigneChoix: View {
+    let nom: String
+    let detail: String
     let active: Bool
-    /// Toutes parlent la même langue : l’image, qui les distingue, vient d’abord.
-    let memeLangue: Bool
+    init(_ n: (nom: String, detail: String), _ active: Bool) {
+        nom = n.nom
+        detail = n.detail
+        self.active = active
+    }
+
     var body: some View {
-        let d = v.description, format = v.ext?.uppercased() ?? ""
-        let mots = (memeLangue ? [d.image, d.langue, format] : [d.langue, d.image, format]).filter { !$0.isEmpty }
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(mots[0]).font(.velvo(17, .demi))
-                if mots.count > 1 { Text(mots.dropFirst().joined(separator: ", ")).font(.velvo(14)).foregroundStyle(Teinte.secondaire) }
-            }
+        HStack(spacing: 8) {
+            Text(nom).font(.velvo(17, active ? .demi : .normal))
+            if !detail.isEmpty { Text(detail).font(.velvo(15)).foregroundStyle(Teinte.secondaire) }
             Spacer()
             if active { Image(systemName: "checkmark").font(.system(size: 16, weight: .bold)) }
         }
-        .foregroundStyle(.white).frame(minHeight: 44).contentShape(.rect).accessibilityAddTraits(active ? .isSelected : [])
+        .foregroundStyle(.white).frame(minHeight: 44).contentShape(.rect)
     }
 }

@@ -64,7 +64,7 @@ jobs:
   parcours:
     needs: appli
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -115,7 +115,9 @@ jobs:
           FILM: ${{ matrix.film }}
         run: |
           mkdir -p "$RUNNER_TEMP/photos" produits && tar -xzf essais.tgz -C produits
-          nohup node faux-serveur/serveur.ts 8123 300 monde > "$RUNNER_TEMP/serveur.log" 2>&1 &
+          # À côté des photos : gardé même si la partie est coupée en route.
+          J="$RUNNER_TEMP/photos/essais-$PARTIE.log"
+          nohup node faux-serveur/serveur.ts 8123 300 monde > "$RUNNER_TEMP/photos/serveur-$PARTIE.log" 2>&1 &
           xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl status_bar "$UDID" override --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState discharging --batteryLevel 100
           curl -sf --retry 5 --retry-connrefused 'http://127.0.0.1:8123/player_api.php?username=demo&password=secret' > /dev/null
@@ -131,15 +133,28 @@ jobs:
           xcrun simctl terminate "$UDID" app.velvo.tv || true
           essayer() {
             xcodebuild test-without-building -xctestrun produits/*.xctestrun -destination "id=$UDID" -parallel-testing-enabled NO \
-              $(for e in "$@"; do echo "-only-testing:VelvoEssais/ParcoursEssais/$e"; done) >> essais.log 2>&1
+              $(for e in "$@"; do echo "-only-testing:VelvoEssais/ParcoursEssais/$e"; done) >> "$J" 2>&1
           }
-          # Si l’appli ne répond plus, on garde ce que fait chacun de ses fils.
-          ( until grep -q '(retry 1)' essais.log 2> /dev/null; do sleep 1; done; sample "$(pgrep -nx Velvo)" 2 -file "$RUNNER_TEMP/photos/pile.txt" ) > /dev/null 2>&1 &
           set +e
+          # Si l’appli ne répond plus, ou ne se pose jamais, on garde ce que fait chacun de ses fils.
+          (
+            occupe=0; n=0; vus=0
+            while [ $n -lt 4 ]; do
+              sleep 2
+              V=$(pgrep -nx Velvo) || { occupe=0; continue; }
+              C=$(ps -M -p "$V" | awk 'NR == 2 { print int($4) }')
+              if [ "${C:-0}" -ge 80 ]; then occupe=$((occupe + 1)); else occupe=0; fi
+              m=$(grep -cE 'not received|\(retry 1\)' "$J")
+              if [ $occupe -ge 10 ] || [ "${m:-0}" -gt $vus ]; then
+                n=$((n + 1)); occupe=0; vus=${m:-0}
+                sample "$V" 2 -file "$RUNNER_TEMP/photos/pile-$n.txt"
+              fi
+            done
+          ) > /dev/null 2>&1 &
           essayer $ESSAIS
           code=$?
           # Une machine débordée fait parfois échouer un essai : il a droit à une seconde chance, et le premier échec reste écrit.
-          RATES=$(sed -nE "s/^Test Case '-\[VelvoEssais\.ParcoursEssais (test[A-Za-z0-9]+)\]' failed.*/\1/p" essais.log | sort -u)
+          RATES=$(sed -nE "s/^Test Case '-\[VelvoEssais\.ParcoursEssais (test[A-Za-z0-9]+)\]' failed.*/\1/p" "$J" | sort -u)
           if [ $code -ne 0 ]; then
             # Parfois rien ne démarre, et la connexion manque aux essais suivants : on reprend alors tout.
             [ -n "$RATES" ] || RATES=$ESSAIS
@@ -151,20 +166,16 @@ jobs:
             xcrun simctl io "$UDID" recordVideo --codec h264 --force brut.mp4 > film.log 2>&1 &
             CAMERA=$!
             for i in $(seq 40); do grep -q started film.log && break; sleep 0.25; done
-            T0=$(perl -MTime::HiRes=time -e 'print time')
             essayer $FILM; reussi=$?
             kill -INT $CAMERA; wait $CAMERA
             return $reussi
           }
           if [ -n "$FILM" ]; then
-            # La visite filmée : on ne garde que ce qui se passe entre ses deux repères.
+            # La visite filmée, du début à la fin : l’iPhone simulé commence parfois à filmer avec vingt secondes de retard.
             filmer || filmer || code=1
-            D=$(cat "$RUNNER_TEMP/photos/moment-debut-arbre.png"); F=$(cat "$RUNNER_TEMP/photos/moment-fin-arbre.png")
-            couper() { avconvert --source brut.mp4 --output "$RUNNER_TEMP/photos/$1.mp4" --preset $2 --start $(echo "$D - $T0" | bc) --duration $(echo "$F - $D" | bc); }
-            couper demo PresetHighestQuality && couper demo-legere Preset1920x1080 || { avconvert --help 2>&1 | head -40; cp brut.mp4 "$RUNNER_TEMP/photos/demo-brute.mp4"; }
+            avconvert --source brut.mp4 --output "$RUNNER_TEMP/photos/demo.mp4" --preset Preset1920x1080 || cp brut.mp4 "$RUNNER_TEMP/photos/demo.mp4"
           fi
-          grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" essais.log | sort -u | head -80
-          cp essais.log "$RUNNER_TEMP/photos/essais-$PARTIE.log"; cp "$RUNNER_TEMP/serveur.log" "$RUNNER_TEMP/photos/serveur-$PARTIE.log"
+          grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" "$J" | sort -u | head -80
           find ~/Library/Logs/DiagnosticReports -name 'Velvo*' -exec cp {} "$RUNNER_TEMP/photos/" \;
           # Un plantage de l’appli compte toujours, même quand le second essai passe.
           if ls "$RUNNER_TEMP"/photos/Velvo-*.ips > /dev/null 2>&1; then echo "error: l’appli a planté"; code=1; fi

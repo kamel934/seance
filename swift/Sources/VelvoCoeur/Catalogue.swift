@@ -454,10 +454,10 @@ extension Version {
     public var signature: String { sansFormat + "|" + (ext ?? "") }
     private var sansFormat: String { [source, langue?.rawValue ?? "", pays ?? "", qualite?.rawValue ?? "", hdr ? "HDR" : ""].joined(separator: "|") }
 
-    /// « 4K HDR » et « Français » : les deux lignes d’une version.
+    /// « 4K HDR » et « Français »
     public var description: (image: String, langue: String) {
         let image = switch qualite { case .uhd: "4K"; case .fhd: "Full HD"; case .hd: "HD"; case .sd: "SD"; case .cam: "Filmé en salle"; case nil: "Qualité standard" }
-        let parlee = switch langue { case .vf: "Français"; case .vost: "Version originale sous-titrée"; case .vo: "Version originale"; case .multi: "Plusieurs langues"; case nil: pays.map(nomPays) ?? "" }
+        let parlee = switch langue { case .vf: "Français"; case .vost: "VO sous-titrée"; case .vo: "Version originale"; case .multi: "Plusieurs langues"; case nil: pays.map(nomPays) ?? "" }
         return (image + (hdr && qualite != nil && qualite != .cam ? " HDR" : ""), parlee)
     }
 
@@ -471,7 +471,16 @@ extension [Version] {
         return first { $0.signature == choix } ?? first { $0.memeSansFormat(choix) }
     }
 
-    public var memeLangue: Bool { Set(map { $0.description.langue }).count < 2 }
+    /// Comment nommer celle-ci à côté des autres : son image et, seulement là où elles diffèrent, sa langue, son format et sa source.
+    public func nommer(_ v: Version, source: (String) -> String?) -> (nom: String, detail: String) {
+        func differ(_ trait: (Version) -> String) -> Bool { Set(map(trait)).count > 1 }
+        let d = v.description
+        var mots = [d.image]
+        if !d.langue.isEmpty, differ({ $0.description.langue }) { mots.insert(d.langue, at: 0) }
+        if let format = v.ext, differ({ $0.ext ?? "" }) { mots.append(format.uppercased()) }
+        if let nom = source(v.source), differ({ $0.source }) { mots.append(nom) }
+        return (mots[0], mots.dropFirst().joined(separator: ", "))
+    }
 
     /// Les versions qui se distinguent vraiment : deux copies identiques n’en font qu’une.
     public var distinctes: [Version] {

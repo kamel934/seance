@@ -465,10 +465,11 @@ private struct VoletReglages: View {
                     let actuelle = s.essai?.version?.signature
                     groupe("Version") {
                         ForEach(versions, id: \.signature) { v in
-                            Button {
+                            let n = versions.nommer(v, source: modele.nomSource)
+                            ligne(n.nom, v.signature == actuelle, n.detail) {
                                 if let m = s.media { modele.prefs.versions[m.repere.map { $0.genre == .film ? $0.cle : "serie:\($0.id)" } ?? m.cle] = v.signature }
                                 s.changerVersion(v)
-                            } label: { LigneVersion(v: v, active: v.signature == actuelle, memeLangue: versions.memeLangue) }.buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -491,15 +492,6 @@ private struct VoletReglages: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     private func ligne(_ nom: String, _ active: Bool, _ detail: String? = nil, _ faire: @escaping () -> Void) -> some View {
-        Button(action: faire) {
-            HStack(spacing: 8) {
-                Text(nom).font(.velvo(17, active ? .demi : .normal))
-                if let detail { Text(detail).font(.velvo(15)).foregroundStyle(Teinte.secondaire) }
-                Spacer()
-                if active { Image(systemName: "checkmark").font(.system(size: 16, weight: .bold)) }
-            }
-            .frame(minHeight: 44).contentShape(.rect)
-        }
-        .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        Button(action: faire) { LigneChoix((nom, detail ?? ""), active) }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
 }

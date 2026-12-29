@@ -9,8 +9,8 @@ import XCTest
 
     // MARK: Outils
 
-    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone.
-    private func ouvrir(remise: Bool = false, verrou: Bool = false) {
+    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone. `sansPetite` : la quitter revient à éteindre l’écran, aucune petite fenêtre ne s’ouvre.
+    private func ouvrir(remise: Bool = false, verrou: Bool = false, sansPetite: Bool = false) {
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
@@ -20,11 +20,15 @@ import XCTest
         a.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
         if verrou { a.launchEnvironment["VELVO_VERROU"] = "1" }
+        if sansPetite { a.launchEnvironment["VELVO_SANS_PETITE"] = "1" }
         a.launch()
     }
-    private func quitterEtRevenir() {
+    /// Garde aussi une photo de l’iPhone pendant que l’on est ailleurs.
+    private func quitterEtRevenir(_ nom: String) {
         XCUIDevice.shared.press(.home)
-        attendre(5)
+        let limite = Date().addingTimeInterval(15)
+        while a.state == .runningForeground, Date() < limite { attendre(0.3) }
+        photo(nom, apres: 5)
         a.activate()
         attendre(2)
     }
@@ -216,6 +220,10 @@ import XCTest
         // D’une chaîne à l’autre, puis dehors : VLC s’arrête deux fois, et l’appli répond toujours.
         toucher(a.buttons["Chaîne suivante"].firstMatch, "chaîne suivante")
         photo("79-vlc-chaine-suivante", apres: 9)
+        quitterEtRevenir("83-vlc-petite-fenetre")
+        commandes()
+        XCTAssertTrue(a.buttons["Pause"].firstMatch.waitForExistence(timeout: 12), "la chaîne ne joue plus au retour")
+        photo("84-vlc-retour", apres: 1)
         fermerLecteur()
         XCTAssertTrue(a.navigationBars.buttons["BackButton"].firstMatch.waitForExistence(timeout: 5), "la liste des chaînes ne revient pas")
     }
@@ -244,7 +252,7 @@ import XCTest
 
     /// Un vrai MKV, avec deux langues et deux sous-titres.
     func testVlcFilm() {
-        ouvrir()
+        ouvrir(sansPetite: true)
         onglet("Recherche")
         let champ = a.searchFields.firstMatch
         guard toucher(champ, "champ de recherche", 20) else { return }
@@ -296,9 +304,9 @@ import XCTest
         XCTAssertTrue(joue.waitForNonExistence(timeout: 12), "le film continue sans les écouteurs")
         toucher(a.buttons["Lecture"].firstMatch, "reprendre")
         XCTAssertTrue(joue.waitForExistence(timeout: 8), "le film ne repart pas")
-        // Appli quittée, écran éteint : une pause, et l’on retrouve sa place.
+        // L’écran que l’on éteint : une pause, et l’on retrouve sa place.
         let place = minutage()
-        quitterEtRevenir()
+        quitterEtRevenir("77-vlc-ecran-eteint")
         XCTAssertTrue(joue.waitForNonExistence(timeout: 12), "le film continue en arrière-plan")
         XCTAssertEqual(minutage(), place, accuracy: 20, "le film a perdu sa place")
         photo("77-vlc-retour-en-pause")
@@ -379,7 +387,7 @@ import XCTest
     }
 
     func test5Lecteur() {
-        ouvrir()
+        ouvrir(sansPetite: true)
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
@@ -416,8 +424,8 @@ import XCTest
             attendre(0.8)
         }
         XCTAssertFalse(parVlc(), "la chaîne n’est plus lue par le lecteur d’Apple")
-        // Appli quittée puis rouverte : la chaîne reprend d’elle-même.
-        quitterEtRevenir()
+        // L’écran éteint puis rallumé : la chaîne reprend d’elle-même.
+        quitterEtRevenir("26-ecran-eteint")
         commandes()
         XCTAssertTrue(a.buttons["Pause"].firstMatch.waitForExistence(timeout: 12), "la chaîne ne reprend pas au retour")
         point(0.5, 0.7).press(forDuration: 0.05, thenDragTo: point(0.5, 0.2))
@@ -443,7 +451,7 @@ import XCTest
     func test6Films() {
         ouvrir()
         onglet("Films")
-        photo("30-films", apres: 3)
+        photo("30-films", apres: 8)
         toucher(bouton("En 4K"), "catégorie de films")
         photo("31-films-liste", apres: 3)
         if toucher(bouton("Rue des Lampions"), "un film", 5) {
@@ -481,6 +489,11 @@ import XCTest
         champ.typeText("dernier mer\n")
         guard toucher(bouton("Le Dernier Méridien"), "Le Dernier Méridien") else { return }
         photo("40-film", apres: 4)
+        if toucher(a.buttons["Version"].firstMatch, "version") {
+            photo("40-film-versions", apres: 1.5)
+            toucher(a.buttons["Fermer"].firstMatch, "fermer les versions")
+            attendre(1)
+        }
         // À la seconde chance, il est peut-être déjà là, et déjà commencé.
         if !a.buttons["Téléchargé"].firstMatch.exists, toucher(a.buttons["Télécharger"].firstMatch, "télécharger") { photo("41-film-telecharge", apres: 2) }
         a.swipeUp()
@@ -502,6 +515,9 @@ import XCTest
         attendre(2.5)
         XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
         suivi()
+        quitterEtRevenir("46-film-petite-fenetre")
+        commandes()
+        photo("46-film-retour", apres: 1)
         fermerLecteur()
         photo("46-film-reprendre", apres: 1)
         onglet("Accueil")
@@ -518,7 +534,7 @@ import XCTest
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie")
         attendre(2)
-        bouton("Hexa").press(forDuration: 1.2)
+        bouton("Hexa").press(forDuration: 2)
         guard toucher(a.buttons["Programme"].firstMatch, "programme"), toucher(a.buttons["À revoir"].firstMatch, "à revoir") else { return }
         let passe = a.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{2}:[0-9]{2}, .+")).firstMatch
         present(passe, "un programme passé", 20)
@@ -594,7 +610,7 @@ import XCTest
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie")
         attendre(2)
-        bouton("Une").press(forDuration: 1.2)
+        bouton("Une").press(forDuration: 2)
         photo("53-chaine-menu", apres: 0.8)
         if toucher(a.buttons["Programme"].firstMatch, "programme") {
             photo("54-chaine-programme", apres: 3)
@@ -613,7 +629,6 @@ import XCTest
 
     // MARK: Démonstration
 
-    private func moment(_ nom: String) { Self.ranger(Data("\(Date().timeIntervalSince1970)".utf8), "moment-\(nom)-arbre") }
     /// Un glissé lent, comme un vrai pouce.
     private func doux(_ de: Double, _ a: Double, x: Double = 0.4, vitesse: CGFloat = 420) {
         point(x, de).press(forDuration: 0.02, thenDragTo: point(x, a), withVelocity: XCUIGestureVelocity(vitesse), thenHoldForDuration: 0.05)
@@ -624,9 +639,7 @@ import XCTest
     func test9Demo() {
         ouvrir()
         accueilPret()
-        attendre(3)
-        moment("debut")
-        attendre(1.6)
+        attendre(4.6)
         doux(0.75, 0.3)
         onglet("Direct")
         attendre(1.4)
@@ -645,7 +658,6 @@ import XCTest
         }
         attendre(1.4)
         doux(0.75, 0.35)
-        moment("fin")
     }
 }
 

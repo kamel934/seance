@@ -20,6 +20,17 @@ enum SessionSon {
     static func fermer() { file.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } }
 }
 
+/// Quand on quitte l’appli, la vidéo passe d’elle-même dans une petite fenêtre.
+enum PetiteFenetre {
+    static let seule: Bool = {
+        #if DEBUG
+        // Un iPhone simulé ne se verrouille pas : les essais s’en passent pour vivre l’écran que l’on éteint.
+        if ProcessInfo.processInfo.environment["VELVO_SANS_PETITE"] != nil { return false }
+        #endif
+        return true
+    }()
+}
+
 /// Un appel, une alarme, des écouteurs que l’on débranche, l’écran que l’on éteint : la vidéo s’arrête d’elle-même.
 final class Derangements {
     private var suivis: Set<AnyCancellable> = []
@@ -306,12 +317,11 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     var peutRapetisser: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     var enPetit: Bool { petite?.isPictureInPictureActive == true }
 
-    /// La petite fenêtre s’ouvre aussi d’elle-même quand on quitte l’appli.
     func preparerPetite() {
         guard petite == nil, peutRapetisser else { return }
         petite = AVPictureInPictureController(playerLayer: calque)
         petite?.delegate = self
-        petite?.canStartPictureInPictureAutomaticallyFromInline = true
+        petite?.canStartPictureInPictureAutomaticallyFromInline = PetiteFenetre.seule
     }
     func rapetisser() { enPetit ? petite?.stopPictureInPicture() : petite?.startPictureInPicture() }
 

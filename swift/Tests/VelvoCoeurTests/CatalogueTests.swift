@@ -128,3 +128,23 @@ func uneConnexionRefuseeEstExpliquee(u: String, p: String, erreur: ErreurSource)
     let sage = c.filtre(rayons: ["FR|"], adultes: false)
     #expect(sage.films.count < c.films.count && !sage.films.contains(where: \.adulte))
 }
+
+/// Dans la liste des versions, seul ce qui les distingue se lit.
+@Test func uneVersionSeNommeParCeQuiLaDistingue() {
+    func version(_ q: Qualite, _ l: Langue?, _ ext: String? = nil, _ source: String = "a") -> Version {
+        var e = Etiquettes()
+        (e.qualite, e.langue) = (q, l)
+        return Version(source, AccesFlux(flux: "1", ext: ext), e)
+    }
+    func nommer(_ l: Version...) -> [String] {
+        l.map { v in
+            let n = l.nommer(v) { ["a": "Maison", "b": "Vacances"][$0] }
+            return n.detail.isEmpty ? n.nom : "\(n.nom) / \(n.detail)"
+        }
+    }
+    #expect(nommer(version(.uhd, .vf), version(.hd, .vf)) == ["4K", "HD"])
+    #expect(nommer(version(.uhd, .vf, "mkv"), version(.uhd, .vost, "mkv")) == ["Français / 4K", "VO sous-titrée / 4K"])
+    #expect(nommer(version(.uhd, .vf, "mkv"), version(.uhd, .vf, "mp4")) == ["4K / MKV", "4K / MP4"])
+    #expect(nommer(version(.fhd, .vf), version(.fhd, .vf, nil, "b")) == ["Full HD / Maison", "Full HD / Vacances"])
+    #expect(nommer(version(.hd, .vf), version(.uhd, nil)) == ["Français / HD", "4K"])
+}

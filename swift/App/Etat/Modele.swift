@@ -98,6 +98,8 @@ nonisolated struct Vitrine: Sendable {
         return s
     }
 
+    func nomSource(_ id: String) -> String? { sources.first { $0.id == id }?.nom }
+
     func renommer(_ id: String, _ nom: String) {
         guard let i = sources.firstIndex(where: { $0.id == id }), !nom.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         sources[i].nom = nom
