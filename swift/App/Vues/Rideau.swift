@@ -53,7 +53,7 @@ struct Rideau: View {
 }
 
 /// Un pan du V, dans un carré de 1024.
-private struct Pan: Shape {
+private nonisolated struct Pan: Shape {
     let points: [CGPoint]
     func path(in r: CGRect) -> Path {
         Path { p in

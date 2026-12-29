@@ -243,7 +243,7 @@ struct CacheHeure: View {
 }
 
 /// Le repère des cartes, une goutte et son point : celui d’iOS ressemble à une manette à cette taille.
-private struct Punaise: Shape {
+private nonisolated struct Punaise: Shape {
     func path(in r: CGRect) -> Path {
         // Dessiné dans un cadre de 16 sur 20, la pointe en bas.
         let u = min(r.width / 16, r.height / 20), x0 = r.midX - 8 * u, y0 = r.midY - 10 * u

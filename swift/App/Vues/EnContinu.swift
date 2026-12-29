@@ -179,6 +179,36 @@ struct MenuChaine: View {
     }
 }
 
+/// Le nom d’une chaîne, ce qui y passe et jusqu’à quand.
+struct TexteChaine: View {
+    let c: Chaine
+    var serre = false
+    @Environment(Modele.self) private var modele
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(c.nom).font(.velvo(serre ? 15 : 16, .demi)).lineLimit(1)
+                if c.en4K { Etiquette(texte: "4K") }
+            }
+            if let p = modele.guide.enCours(c) {
+                HStack(spacing: 8) {
+                    Text(p.titre).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(Temps.heure(p.fin)).monospacedDigit().fixedSize()
+                }
+                .font(.velvo(serre ? 13 : 14)).foregroundStyle(Teinte.secondaire)
+                BarreAvancee(part: modele.maintenant.timeIntervalSince(p.debut) / max(1, p.duree), epaisseur: 2)
+            }
+        }
+        .task(id: c.id) {
+            // Un défilement rapide ne demande rien au serveur.
+            try? await Task.sleep(for: .milliseconds(180))
+            if !Task.isCancelled { modele.guide.demander(c) }
+        }
+    }
+}
+
 /// Une chaîne : son numéro, son logo, ce qui passe et jusqu’à quand.
 struct LigneChaine: View {
     let c: Chaine
@@ -189,27 +219,13 @@ struct LigneChaine: View {
     @Environment(Modele.self) private var modele
 
     var body: some View {
-        let p = modele.guide.enCours(c), favorite = modele.prefs.chainesFavorites.contains(c.id)
+        let favorite = modele.prefs.chainesFavorites.contains(c.id)
         HStack(spacing: 0) {
             Button(action: lancer) {
                 HStack(spacing: 10) {
                     if let rang { Text("\(rang)").font(.velvo(13, .moyen)).monospacedDigit().foregroundStyle(Teinte.secondaire).lineLimit(1).minimumScaleFactor(0.6).frame(width: 24) }
                     TuileLogo(adresse: c.logo, nom: c.nom, largeur: serre ? 48 : 58, hauteur: serre ? 31 : 37, rayon: 8)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(c.nom).font(.velvo(serre ? 15 : 16, .demi)).lineLimit(1)
-                            if c.en4K { Etiquette(texte: "4K") }
-                        }
-                        if let p {
-                            HStack(spacing: 8) {
-                                Text(p.titre).lineLimit(1)
-                                Spacer(minLength: 0)
-                                Text(Temps.heure(p.fin)).monospacedDigit().fixedSize()
-                            }
-                            .font(.velvo(serre ? 13 : 14)).foregroundStyle(Teinte.secondaire)
-                            BarreAvancee(part: modele.maintenant.timeIntervalSince(p.debut) / max(1, p.duree), epaisseur: 2)
-                        }
-                    }
+                    TexteChaine(c: c, serre: serre)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, rang != nil || serre ? 10 : marge).frame(maxHeight: .infinity).contentShape(.rect)
@@ -218,11 +234,6 @@ struct LigneChaine: View {
             Marque(symbole: "heart", la: favorite, nom: favorite ? "Retirer de mes chaînes" : "Ajouter à mes chaînes", taille: serre ? 15 : 17) { modele.prefs.basculerFavorite(c.id) }
         }
         .contextMenu { MenuChaine(c: c, lancer: lancer) }
-        .task(id: c.id) {
-            // Un défilement rapide ne demande rien au serveur.
-            try? await Task.sleep(for: .milliseconds(180))
-            if !Task.isCancelled { modele.guide.demander(c) }
-        }
     }
 }
 

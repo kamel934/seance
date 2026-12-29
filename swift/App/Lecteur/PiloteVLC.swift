@@ -252,7 +252,7 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        (backgroundColor, isUserInteractionEnabled, autoresizingMask) = (.black, false, [.flexibleWidth, .flexibleHeight])
+        (backgroundColor, isUserInteractionEnabled, clipsToBounds, autoresizingMask) = (.black, false, true, [.flexibleWidth, .flexibleHeight])
     }
     @available(*, unavailable) required init?(coder _: NSCoder) { nil }
 

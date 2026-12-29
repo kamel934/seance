@@ -70,6 +70,8 @@ import XCTest
         Self.ranger(Data(a.debugDescription.utf8), "echec-\(ligne)-arbre")
         return false
     }
+    /// Le premier bouton dont le nom commence ainsi.
+    private func commence(_ texte: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", texte)).firstMatch }
     private func onglet(_ nom: String) { toucher(a.tabBars.buttons[nom].firstMatch, "onglet \(nom)", 20) }
     private func point(_ x: Double, _ y: Double) -> XCUICoordinate { a.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
     private var video: XCUIElement { a.descendants(matching: .any)["video"].firstMatch }
@@ -469,7 +471,13 @@ import XCTest
             champ.typeText("hexa 4k")
             present(bouton("HEXA, 4K"), "une chaîne trouvée par sa qualité")
             photo("33-recherche-4k", apres: 1)
-            champ.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
+            // Le fournisseur en a, mais aucun chemin n’y mène.
+            for (mot, avant) in [("nuit rose", 7), ("film pour adultes", 9)] {
+                champ.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: avant) + mot)
+                present(a.staticTexts["Rien pour « \(mot) »"].firstMatch, "rien pour les adultes")
+            }
+            photo("33-recherche-adultes", apres: 0.6)
+            champ.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 17))
             champ.typeText("mar")
             photo("34-recherche", apres: 2.5)
             champ.typeText("\n")
@@ -604,7 +612,7 @@ import XCTest
         ouvrir()
         onglet("Direct")
         present(pastille("VIP"), "pastille VIP", 20)
-        guard toucher(a.buttons["Choisir les groupes"].firstMatch, "choisir les groupes") else { return }
+        guard toucher(a.buttons["Affichage"].firstMatch, "affichage"), toucher(a.buttons["Groupes affichés"].firstMatch, "groupes affichés") else { return }
         photo("18-groupes", apres: 2.5)
         toucher(groupe("EU"), "groupe EU")
         toucher(groupe("AR"), "groupe AR")
@@ -627,7 +635,7 @@ import XCTest
         onglet("Direct")
         present(pastille("EU"), "pastille EU", 20)
         XCTAssertFalse(pastille("VIP").exists, "le choix est oublié")
-        guard toucher(a.buttons["Choisir les groupes"].firstMatch, "choisir les groupes") else { return }
+        guard toucher(a.buttons["Affichage"].firstMatch, "affichage"), toucher(a.buttons["Groupes affichés"].firstMatch, "groupes affichés") else { return }
         // Les films ont leur propre choix.
         toucher(a.segmentedControls.buttons["Films"].firstMatch, "groupes de films")
         photo("19-groupes-films", apres: 2.5)
@@ -636,6 +644,182 @@ import XCTest
         retour()
         XCTAssertTrue(pastille("VIP").waitForExistence(timeout: 20), "tout n’est pas revenu")
         photo("19-direct-tout-revenu", apres: 1)
+    }
+
+    // MARK: Présentations
+
+    /// Colonnes et mosaïque dans chaque onglet, depuis son bouton ou les réglages ; le choix tient après une relance.
+    func testPresentations() {
+        func presenter(_ nom: String, ligne: UInt = #line) {
+            toucher(a.buttons["Affichage"].firstMatch, "affichage", 20, ligne: ligne)
+            toucher(a.buttons[nom].firstMatch, "présentation \(nom)", ligne: ligne)
+            attendre(1.5)
+        }
+        func reglage() {
+            onglet("Accueil")
+            toucher(a.buttons["Réglages"].firstMatch, "réglages", 20)
+            toucher(commence("Présentation"), "présentation")
+            present(a.buttons["Direct, Liste"].firstMatch, "les présentations du direct")
+        }
+        ouvrir()
+        onglet("Direct")
+        present(a.buttons["EU"].firstMatch, "pastille EU", 20)
+        toucher(a.buttons["Affichage"].firstMatch, "affichage")
+        photo("100-affichage", apres: 1)
+        toucher(a.buttons["Colonnes"].firstMatch, "colonnes")
+        // Les catégories et les chaînes, ensemble.
+        present(commence("Generales, 48"), "les catégories à gauche")
+        present(commence("UNE, 4K"), "les chaînes à droite")
+        photo("101-direct-colonnes", apres: 3)
+        toucher(commence("Cuisine, "), "une autre catégorie")
+        XCTAssertTrue(commence("UNE, 4K").waitForNonExistence(timeout: 8), "les chaînes n’ont pas changé")
+        photo("102-direct-colonnes-cuisine", apres: 3)
+        toucher(a.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "changer de pays")).firstMatch, "pays")
+        photo("103-direct-colonnes-pays", apres: 1)
+        toucher(a.buttons["VIP"].firstMatch, "VIP")
+        photo("103-direct-colonnes-vip", apres: 3)
+        presenter("Mosaïque")
+        photo("104-direct-mosaique", apres: 2)
+        toucher(commence("Generales, 48"), "catégorie")
+        present(commence("DEUX, 4K"), "les logos")
+        photo("105-chaines-mosaique", apres: 3)
+        // Le menu de la case que l’on tient, pas celui de sa voisine.
+        commence("DEUX, 4K").press(forDuration: 2)
+        photo("106-chaines-mosaique-menu", apres: 0.8)
+        if toucher(a.buttons["Programme"].firstMatch, "programme") {
+            present(a.staticTexts["DEUX"].firstMatch, "le programme de la chaîne tenue")
+            photo("106-chaines-mosaique-programme", apres: 2)
+            retour()
+        }
+        // Une autre présentation, sans quitter la catégorie.
+        presenter("Liste")
+        present(commence("1, UNE"), "la liste, dans la même catégorie")
+        presenter("Mosaïque")
+        for (o, categorie) in [("Films", "En 4K"), ("Séries", "Drame")] {
+            onglet(o)
+            presenter("Colonnes")
+            photo("107-\(o.lowercased())-colonnes", apres: 3)
+            presenter("Mosaïque")
+            photo("108-\(o.lowercased())-mosaique", apres: 3)
+            toucher(commence(categorie), "catégorie \(categorie)")
+            photo("109-\(o.lowercased())-affiches", apres: 3)
+        }
+        reglage()
+        photo("110-presentation", apres: 2)
+        for o in ["Direct", "Films", "Séries"] { XCTAssertTrue(a.buttons["\(o), Mosaïque"].firstMatch.isSelected, "\(o) : le réglage ne suit pas l’onglet") }
+        toucher(a.buttons["Direct, Colonnes"].firstMatch, "colonnes, dans les réglages")
+        photo("111-presentation-choisie", apres: 1)
+        ouvrir()
+        onglet("Direct")
+        present(commence("Generales, 48"), "les catégories à gauche", 20)
+        present(commence("UNE, 4K"), "le choix est oublié", 10)
+        // La suite des essais se fait en liste.
+        reglage()
+        for o in ["Direct", "Films", "Séries"] { toucher(a.buttons["\(o), Liste"].firstMatch, "\(o) en liste") }
+        XCTAssertTrue(a.buttons["Séries, Liste"].firstMatch.isSelected, "la liste n’est pas revenue")
+    }
+
+    // MARK: Portrait
+
+    /// L’image en haut de l’écran, et la suite dessous : les chaînes, le film et ses réglages, ou les épisodes.
+    func testDebout() {
+        /// Attend que l’écran ait tourné.
+        func sens(_ couche: Bool, _ quoi: String, ligne: UInt = #line) {
+            let limite = Date().addingTimeInterval(20)
+            while (a.frame.width > a.frame.height) != couche, Date() < limite { attendre(0.3) }
+            XCTAssertEqual(a.frame.width > a.frame.height, couche, "\(quoi) : l’écran n’est pas dans le bon sens", line: ligne)
+            attendre(1.5)
+            if couche { return }
+            XCTAssertEqual(video.frame.width, a.frame.width, accuracy: 1, "\(quoi) : l’image ne prend pas toute la largeur", line: ligne)
+            XCTAssertEqual(video.frame.height, a.frame.width * 9 / 16, accuracy: 2, "\(quoi) : l’image n’est pas en 16/9", line: ligne)
+        }
+        func tourner(debout: Bool, ligne: UInt = #line) {
+            commandes(ligne: ligne)
+            toucher(a.buttons[debout ? "Passer en portrait" : "Plein écran"].firstMatch, debout ? "passer en portrait" : "plein écran", ligne: ligne)
+            sens(!debout, "le bouton", ligne: ligne)
+        }
+        ouvrir()
+        onglet("Direct")
+        toucher(bouton("Generales"), "catégorie", 20)
+        attendre(2)
+        toucher(bouton("1, UNE"), "chaîne")
+        sens(true, "la première chaîne")
+        attendre(4)
+        tourner(debout: true)
+        photo("120-debout-chaine", apres: 2)
+        // Une autre chaîne, sans quitter l’image.
+        toucher(commence("HEXA, 4K"), "une autre chaîne")
+        present(a.staticTexts["HEXA"].firstMatch, "la chaîne choisie", 12)
+        photo("121-debout-autre-chaine", apres: 6)
+        XCTAssertTrue(commence("HEXA, 4K").isSelected, "la liste ne montre pas la chaîne choisie")
+        commandes()
+        toucher(a.buttons["Réglages de la vidéo"].firstMatch, "réglages de la vidéo")
+        photo("122-debout-reglages", apres: 1)
+        toucher(commence("VLC"), "VLC")
+        photo("122-debout-vlc", apres: 8)
+        toucher(a.buttons["Fermer le volet"].firstMatch, "fermer le volet")
+        present(commence("DEUX, 4K"), "la liste au retour")
+        XCTAssertTrue(parVlc(8), "VLC n’a pas pris la suite")
+        tourner(debout: false)
+        photo("123-debout-puis-couche", apres: 1)
+        // L’iPhone que l’on tourne dans la main.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        attendre(1.5)
+        XCUIDevice.shared.orientation = .portrait
+        sens(false, "l’iPhone redressé")
+        photo("124-tourne-debout", apres: 1)
+        XCUIDevice.shared.orientation = .landscapeRight
+        sens(true, "l’iPhone couché")
+        photo("124-tourne-couche", apres: 1)
+        XCUIDevice.shared.orientation = .portrait
+        sens(false, "l’iPhone redressé, de nouveau")
+        fermerLecteur()
+        photo("125-debout-ferme", apres: 1)
+
+        // Un film : le bouton avait couché la chaîne, il s’ouvre donc couché.
+        onglet("Recherche")
+        guard toucher(a.searchFields.firstMatch, "champ de recherche", 20) else { return }
+        a.searchFields.firstMatch.typeText("dernier mer\n")
+        guard toucher(bouton("Le Dernier Méridien"), "Le Dernier Méridien") else { return }
+        attendre(2)
+        let deja = a.buttons["Reprendre"].firstMatch
+        toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
+        sens(true, "le film")
+        attendre(4)
+        tourner(debout: true)
+        photo("126-debout-film", apres: 2)
+        commandes()
+        suivi()
+        toucherFrise(0.5)
+        attendre(2.5)
+        XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
+        sansCommandes()
+        photo("127-debout-film-seul", apres: 1)
+        fermerLecteur()
+
+        // Un épisode : cette fois tout s’ouvre debout, même après une relance.
+        ouvrir()
+        onglet("Recherche")
+        guard toucher(a.searchFields.firstMatch, "champ de recherche", 20) else { return }
+        a.searchFields.firstMatch.typeText("les mar\n")
+        guard toucher(bouton("Les Marées, 2026"), "Les Marées") else { return }
+        guard toucher(commence("1. L’île"), "premier épisode", 30) else { return }
+        attendre(3)
+        sens(false, "l’épisode")
+        photo("128-debout-episode", apres: 4)
+        toucher(commence("2. "), "deuxième épisode")
+        present(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "S1 É2")).firstMatch, "le deuxième épisode", 12)
+        photo("129-debout-autre-episode", apres: 5)
+        commandes()
+        toucherFrise(0.96)
+        // L’annonce ne reste que huit secondes : une machine lente peut la manquer.
+        if a.buttons["Lire l’épisode suivant"].firstMatch.waitForExistence(timeout: 30) { photo("130-debout-suivant", apres: 0.2) }
+        present(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "S1 É3")).firstMatch, "le troisième épisode", 40)
+        attendre(3)
+        // Les vidéos s’ouvrent de nouveau couchées.
+        tourner(debout: false)
+        fermerLecteur()
+        photo("131-couche-ferme", apres: 1)
     }
 
     // MARK: Le reste

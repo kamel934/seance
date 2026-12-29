@@ -120,7 +120,7 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         lecteur.allowsExternalPlayback = true
         lecteur.usesExternalPlaybackWhileExternalScreenIsActive = true
         lecteur.appliesMediaSelectionCriteriaAutomatically = false
-        calque.videoGravity = .resizeAspect
+        (calque.videoGravity, calque.masksToBounds) = (.resizeAspect, true)
         horloge = lecteur.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in MainActor.assumeIsolated { self?.battre(t.seconds) } }
         lecteur.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] in self?.etat($0) }.store(in: &suivis)
         lecteur.publisher(for: \.isExternalPlaybackActive).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] in self?.versTele($0) }.store(in: &suivis)
@@ -331,8 +331,10 @@ struct VueApple: UIViewRepresentable {
         var calque: AVPlayerLayer?
         override func layoutSubviews() {
             super.layoutSubviews()
+            // Quand l’écran tourne, l’image l’accompagne ; sinon elle prend sa place d’un coup.
+            let duree = UIView.inheritedAnimationDuration
             CATransaction.begin()
-            CATransaction.setDisableActions(true)
+            if duree > 0 { CATransaction.setAnimationDuration(duree) } else { CATransaction.setDisableActions(true) }
             calque?.frame = bounds
             CATransaction.commit()
         }

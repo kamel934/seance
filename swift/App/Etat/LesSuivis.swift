@@ -15,10 +15,12 @@ import VelvoCoeur
     /// Séries suivies qui ont des épisodes jamais ouverts, les dernières arrivées d’abord.
     var nouveautes: [(serie: Oeuvre, episodes: [(saison: Int, numero: Int)])] {
         let p = modele.prefs
-        return suivies.compactMap { s in
-            let l = p.suivis[s.id]?.inedits(serie: s.id, p.avancements, maintenant: modele.maintenant) ?? []
-            return l.isEmpty ? nil : (s, l)
-        }.sorted { (p.suivis[$0.serie.id]?.depuis ?? .distantPast) > (p.suivis[$1.serie.id]?.depuis ?? .distantPast) }
+        func depuis(_ s: Oeuvre) -> Date { p.suivis[s.id]?.depuis ?? .distantPast }
+        let l = suivies.compactMap { s -> (serie: Oeuvre, episodes: [(saison: Int, numero: Int)])? in
+            let e = p.suivis[s.id]?.inedits(serie: s.id, p.avancements, maintenant: modele.maintenant) ?? []
+            return e.isEmpty ? nil : (s, e)
+        }
+        return l.sorted { depuis($0.serie) > depuis($1.serie) }
     }
 
     /// Épisodes jamais ouverts d’une série suivie, « saison:numéro ».
