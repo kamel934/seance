@@ -1,21 +1,24 @@
 import Foundation
 import Security
 
-/// Le trousseau de l’iPhone : les codes et la clé TMDB n’en sortent jamais.
+/// Le trousseau de l’iPhone garde les codes et la clé TMDB. Certaines façons de signer l’appli en ferment l’accès : ils vont alors dans un fichier que l’iPhone chiffre, et que Velvo seule peut lire.
 enum Coffre {
     private static func requete(_ nom: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.velvo.tv", kSecAttrAccount as String: nom] }
+    private static func secours(_ nom: String) -> URL { Fichiers.dossier.appending(path: "coffre-\(nom)") }
 
     static func lire(_ nom: String) -> Data? {
         var r: CFTypeRef?
         let q = requete(nom).merging([kSecReturnData as String: true]) { $1 }
-        return SecItemCopyMatching(q as CFDictionary, &r) == errSecSuccess ? r as? Data : nil
+        if SecItemCopyMatching(q as CFDictionary, &r) == errSecSuccess { return r as? Data }
+        return try? Data(contentsOf: secours(nom))
     }
 
     static func ecrire(_ nom: String, _ donnees: Data?) {
         SecItemDelete(requete(nom) as CFDictionary)
+        try? FileManager.default.removeItem(at: secours(nom))
         guard let donnees else { return }
         let q = requete(nom).merging([kSecValueData as String: donnees, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
-        SecItemAdd(q as CFDictionary, nil)
+        if SecItemAdd(q as CFDictionary, nil) != errSecSuccess { try? donnees.write(to: secours(nom), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     }
 }
 

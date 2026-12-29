@@ -67,7 +67,9 @@ import XCTest
         let coller = a.descendants(matching: .any)["coller"].firstMatch
         toucher(coller, "coller", 12)
         photo("04-codes-reconnus", apres: 0.8)
-        if !a.staticTexts["Catalogue"].waitForExistence(timeout: 6) {
+        // Chaque ligne du panneau se lit d’un bloc : « Catalogue, Les films arrivent ».
+        let ligne = a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Catalogue")).firstMatch
+        if !ligne.waitForExistence(timeout: 6), !a.tabBars.buttons["Direct"].firstMatch.exists {
             // Le presse-papiers n’est pas arrivé : on saisit les codes.
             XCTFail("coller n’a rien donné")
             toucher(a.buttons["Saisir mes codes moi-même"], "saisie")

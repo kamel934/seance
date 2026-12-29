@@ -259,7 +259,7 @@ private struct LignePays: View {
                 }
                 Spacer(minLength: 6)
                 if !p.ouvert { images.transition(.opacity) }
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Teinte.secondaire).rotationEffect(.degrees(p.ouvert ? 90 : 0)).frame(width: 18)
+                Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Teinte.secondaire).rotationEffect(.degrees(p.ouvert ? 180 : 0)).frame(width: 18)
             }
             .padding(.horizontal, p.ouvert ? 28 : marge).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
         }
