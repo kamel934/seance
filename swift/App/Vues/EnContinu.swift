@@ -56,7 +56,7 @@ struct EnContinu: View {
             .toolbarBackground(Teinte.fond, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .onAppear { if pays == nil { choisir(modele.etalage.regions(genre).rayons.first { r in r.categories.contains { $0.id == depart } }) } }
             .onChange(of: modele.prefs.epinglees) { remplir() }
-            .onChange(of: modele.etalage.catalogue.date) { choisir(pays.flatMap { modele.etalage.rayon(genre, $0.id) } ?? pays) }
+            .onChange(of: modele.edition) { choisir(pays.flatMap { modele.etalage.rayon(genre, $0.id) } ?? pays) }
     }
 
     private var titre: String { pays.map(\.nom) ?? genre.nom }

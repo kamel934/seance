@@ -161,9 +161,12 @@ struct Annuaire: View {
 
     private var tete: some View {
         VStack(spacing: 14) {
-            HStack {
+            HStack(spacing: 10) {
                 Text(genre.nom).font(.velvo(36, .gras)).tracking(-0.8).accessibilityAddTraits(.isHeader)
                 Spacer()
+                if modele.genresAChoisir.contains(genre) {
+                    BoutonRond(icone: "line.3.horizontal.decrease", nom: "Choisir les groupes", actif: !modele.gardes(genre).isEmpty) { navigation.aller(.groupes(genre)) }
+                }
                 BoutonRond(icone: "heart", nom: genre == .direct ? "Mes chaînes" : "Ma liste") { navigation.aller(genre == .direct ? .favoris : .maListe) }
             }
             HStack(spacing: 10) {

@@ -141,9 +141,12 @@ struct BoutonRond: View {
     let icone: String, nom: String
     var taille: CGFloat = 44
     var surImage = false
+    /// Ce qu’il règle est en place : il reste blanc.
+    var actif = false
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Image(systemName: icone).font(.system(size: taille * 0.42, weight: .medium)).frame(width: taille, height: taille).contentShape(.circle) }
-            .buttonStyle(.plain).glassEffect(surImage ? .surImage : .regular.tint(.white.opacity(0.08)).interactive(), in: .circle).accessibilityLabel(nom)
+        Button(action: action) { Image(systemName: icone).font(.system(size: taille * 0.42, weight: .medium)).foregroundStyle(actif ? Teinte.encre : .white).frame(width: taille, height: taille).contentShape(.circle) }
+            .buttonStyle(.plain).glassEffect(surImage ? .surImage : .regular.tint(.white.opacity(actif ? 1 : 0.08)).interactive(), in: .circle)
+            .accessibilityLabel(nom).accessibilityAddTraits(actif ? .isSelected : [])
     }
 }

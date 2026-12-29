@@ -51,14 +51,11 @@ private func catalogue() throws -> Catalogue {
     #expect(c.chaines.count > 8)
 }
 
-@Test func choisirUnRayonNeVidePasLesAutresGenres() throws {
+@Test func unRayonReunitLesCategoriesDUnPays() throws {
     let c = try catalogue()
-    let r = c.rayons
-    let france = try #require(r.first { $0.nom == "France" })
+    let france = try #require(c.rayons.first { $0.nom == "France" })
     #expect(france.titre == "EU France" && france.nombres[.direct] == 4)
-    let f = c.filtre(rayons: [france.id], adultes: false)
-    #expect(f.chaines.count == 1 && f.films.count == 2)
-    #expect(f.categories.filter { $0.genre == .direct }.map(\.court) == ["Generale", "Cinéma", "Sports", "Kids"])
+    #expect(c.categories.filter { $0.rayon == france.id }.map(\.court) == ["Generale", "Cinéma", "Sports", "Kids"])
 }
 
 @Test func lesReglagesDeLIPhoneProposentLesBonsRayonsPartoutDansLeMonde() throws {

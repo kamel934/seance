@@ -25,7 +25,7 @@ struct PageTout: View {
                 Menu("Ranger", systemImage: "arrow.up.arrow.down") { Picker("Ranger", selection: $prefs.tri) { ForEach(Tri.allCases, id: \.self) { Text($0.nom).tag($0) } } }
             }
         }
-        .task(id: "\(prefs.tri.rawValue)\(modele.etalage.catalogue.date)") {
+        .task(id: "\(prefs.tri.rawValue)\(modele.edition)") {
             let (e, tri, g, k) = (modele.etalage, prefs.tri, genre, id)
             let r = await Task.detached(priority: .userInitiated) { () -> [Une] in
                 var tous: [Oeuvre] = e.oeuvres(categorie: k)
@@ -89,7 +89,7 @@ struct PageChaine: View {
     @State private var echec = false
 
     var body: some View {
-        if let c = modele.etalage.chaine(id) { page(c) } else { Rien(icone: "tv", titre: "Cette chaîne n’est plus là", detail: "Ton fournisseur l’a retirée, ou sa source est masquée.").frame(maxHeight: .infinity).background(Teinte.fond) }
+        if let c = modele.etalage.chaine(id) { page(c) } else { Rien(icone: "tv", titre: "Cette chaîne n’est plus là", detail: "Ton fournisseur l’a retirée, ou tu as masqué son groupe.").frame(maxHeight: .infinity).background(Teinte.fond) }
     }
 
     private func page(_ c: Chaine) -> some View {

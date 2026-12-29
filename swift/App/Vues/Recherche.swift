@@ -19,7 +19,7 @@ struct Recherche: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
-                if net.isEmpty { recentes } else if let r { if r.vide { Rien(icone: "magnifyingglass", titre: "Rien pour « \(r.pour) »", detail: "Essaie un autre mot, ou le début du titre.").padding(.top, 100) } else { resultats(r) } }
+                if net.isEmpty { recentes } else if let r { if r.vide { rien(r.pour).padding(.top, 100) } else { resultats(r) } }
             }
             .padding(.vertical, 12)
         }
@@ -27,7 +27,7 @@ struct Recherche: View {
         .navigationTitle("Recherche").toolbarTitleDisplayMode(.inlineLarge)
         .searchable(text: $saisie, prompt: "Chaînes, films, séries, programmes")
         .onSubmit(of: .search) { modele.prefs.retenirRecherche(saisie) }
-        .task(id: "\(net)\(modele.etalage.catalogue.date)") { await chercher() }
+        .task(id: "\(net) \(modele.edition)") { await chercher() }
     }
 
     private var net: String { saisie.trimmingCharacters(in: .whitespaces) }
@@ -48,6 +48,14 @@ struct Recherche: View {
             return x
         }.value
         if !Task.isCancelled { r = x }
+    }
+
+    @ViewBuilder private func rien(_ pour: String) -> some View {
+        let t = "Rien pour « \(pour) »"
+        if modele.partiel {
+            // Ce que l’on cherche se trouve peut-être dans un groupe que l’on ne garde pas.
+            Rien(icone: "magnifyingglass", titre: t, detail: "Essaie un autre mot. Tu ne cherches que dans les groupes que tu gardes.", bouton: ("Choisir les groupes", { navigation.aller(.groupes(modele.genresAChoisir.first ?? .direct)) }))
+        } else { Rien(icone: "magnifyingglass", titre: t, detail: "Essaie un autre mot, ou le début du titre.") }
     }
 
     @ViewBuilder private var recentes: some View {

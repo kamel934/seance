@@ -108,4 +108,7 @@ private func rangSimple(_ saisie: String, _ cle: String) -> Int? {
     try mesurer("guide de 100 000 programmes, \(donnees.count >> 20) Mo", sous: .seconds(3)) { lu = try lireXMLTV(donnees, chaines: guidees, fenetre: fenetre) }
     #expect(lu.count == 50)
     mesurer("étalage", sous: .seconds(5)) { _ = Etalage(c) }
+    mesurer("liste des préfixes", sous: .milliseconds(500)) { #expect(c.prefixes(.films, region: "FR", langue: "fr").count == 1) }
+    let masquees = Set(c.categories.dropFirst(100).map(\.id))
+    mesurer("tri de ce que l’on garde", sous: .milliseconds(500)) { #expect(c.filtre(masquees: masquees, adultes: false).films.count < c.films.count) }
 }

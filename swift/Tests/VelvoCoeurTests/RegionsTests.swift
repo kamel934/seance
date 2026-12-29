@@ -41,6 +41,52 @@ func fournisseurMondial() throws -> Catalogue {
     #expect([Region]().maison(choisi: nil, region: "FR", langue: "fr") == nil)
 }
 
+/// « Garder uniquement EU et AR » : tout le reste s’en va, sauf ce que l’on a mis de côté soi-même. Les films ont leur propre choix.
+@Test func neGarderQueQuelquesPrefixes() throws {
+    let c = try fournisseurMondial()
+    let ecartes: [Genre: Set<String>] = [.direct: ["VIP", "AF"]]
+    let f = c.filtre(ecartes: ecartes, adultes: false)
+    #expect(f.regions(.direct).map(\.nom) == ["EU", "AR"])
+    #expect(f.chaines.count == 80 && f.films.count == c.films.count)
+    #expect(f.regions(.direct).maison(choisi: "AF|", region: "FR", langue: "fr")?.rayon.titre == "EU France")
+    // Une chaîne aimée reste, sans ramener son groupe.
+    let aimee = try #require(c.chaines.first { $0.categories.contains { $0.contains("VIP|") } })
+    #expect(!f.chaines.contains { $0.id == aimee.id })
+    let avec = c.filtre(ecartes: ecartes, adultes: false, toujours: [aimee.id])
+    #expect(avec.chaines.count == 81 && avec.chaines.contains { $0.id == aimee.id })
+    #expect(avec.regions(.direct).map(\.nom) == ["EU", "AR"])
+}
+
+@Test func lesAdultesNeDependentPasDesPrefixes() throws {
+    let c = try fournisseurMondial()
+    let reservee = try #require(c.chaines.first(where: \.adulte))
+    #expect(c.filtre(ecartes: [.direct: ["VIP", "AF"]], adultes: true).regions(.direct).map(\.nom) == ["EU", "AR", "Adultes"])
+    #expect(!c.filtre(adultes: false, toujours: [reservee.id]).chaines.contains(where: \.adulte))
+}
+
+/// Le fournisseur a renommé les préfixes que l’on gardait : mieux vaut tout montrer qu’une page vide.
+@Test func unGenreNeSeVideJamaisEntierement() throws {
+    let f = try fournisseurMondial().filtre(ecartes: [.direct: ["VIP", "EU", "AR", "AF"], .films: ["EN"]], adultes: false)
+    #expect(f.regions(.direct).map(\.nom) == ["VIP", "EU", "AR", "AF"])
+    #expect(f.regions(.films).map(\.nom) == ["FR"])
+}
+
+@Test func chaquePrefixeSeReconnaitAvantDeLeChoisir() throws {
+    let c = try fournisseurMondial()
+    let l = c.prefixes(.direct, region: "FR", langue: "fr")
+    #expect(l.map(\.nom) == ["VIP", "EU", "AR", "AF"])
+    #expect(l.map(\.nombre) == [6, 74, 6, 3])
+    // Le pays de l’iPhone d’abord : on voit que la France se trouve dans « EU ».
+    #expect(l[1].exemples == ["France", "Albania", "UK", "Spain", "Germany", "Italy"])
+    #expect(c.prefixes(.direct, region: "ES", langue: "es")[1].exemples.first == "Spain")
+    #expect(l[2].exemples == ["Morocco", "Egypt"])
+    let france = try #require(c.chaines.first { $0.categories.contains { $0.contains("france") } })
+    #expect(l[1].images.first == france.logo && Set(l[1].images).count == 6)
+    #expect(l[3].images.count == 1)
+    #expect(c.prefixes(.films, region: "FR", langue: "fr").map(\.nombre) == [3, 9])
+    #expect(c.prefixes(.series, region: "FR", langue: "fr").isEmpty)
+}
+
 @Test func laRechercheComprendLePaysDansLaLangueDeLIPhone() throws {
     let l = try fournisseurMondial().categories.filter { $0.genre == .direct }
     let ch = ChercheurDeCategories(langue: Locale(identifier: "fr_FR"))

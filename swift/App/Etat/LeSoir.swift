@@ -46,7 +46,7 @@ struct SuivreSoir: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task(id: "\(modele.etalage.catalogue.date)\(modele.maisons[.direct]?.id ?? "")\(modele.prefs.chainesFavorites.count)") {
+            .task(id: "\(modele.edition) \(modele.maisons[.direct]?.id ?? "")\(modele.prefs.chainesFavorites.count)") {
                 choix = modele.chainesDuSoir(chaines, sport: sport)
                 modele.guide.demander(choix.chaines)
             }

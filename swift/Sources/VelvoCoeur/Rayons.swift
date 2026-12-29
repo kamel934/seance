@@ -89,15 +89,24 @@ extension Catalogue {
         return l
     }
 
-    /// Ne garde que les rayons choisis. Un genre où aucun n’existe reste entier : choisir des chaînes ne vide pas les films.
-    public func filtre(rayons: Set<String>, masquees: Set<String> = [], adultes: Bool) -> Catalogue {
+    /// Retire ce que l’on ne veut pas voir : les préfixes écartés de chaque genre, les catégories masquées, et ce qui est réservé aux adultes.
+    /// `toujours` : ce que l’utilisateur a mis de côté lui-même reste, d’où que cela vienne.
+    public func filtre(ecartes: [Genre: Set<String>] = [:], masquees: Set<String> = [], adultes: Bool, toujours: Set<String> = []) -> Catalogue {
+        // Un genre dont il ne resterait rien reste entier : le fournisseur a renommé les préfixes que l’on gardait.
+        let ecartes = ecartes.filter { g, e in !e.isEmpty && categories.contains { $0.genre == g && !$0.adulte && !e.contains($0.prefixe ?? "") } }
+        if adultes, masquees.isEmpty, ecartes.isEmpty { return self }
         var c = self
-        let concernes = Set(categories.filter { !$0.adulte && rayons.contains($0.rayon) }.map(\.genre))
-        c.categories = categories.filter { (adultes || !$0.adulte) && !masquees.contains($0.id) && (!concernes.contains($0.genre) || rayons.contains($0.rayon) || $0.adulte) }
-        if concernes.isEmpty, adultes, masquees.isEmpty { return c }
+        c.categories = categories.filter { k in
+            if masquees.contains(k.id) { return false }
+            return k.adulte ? adultes : ecartes[k.genre]?.contains(k.prefixe ?? "") != true
+        }
         let visibles = Set(c.categories.map(\.id))
         func garder<T: Contenu>(_ l: [T], _ g: Genre) -> [T] {
-            l.filter { x in (adultes || !x.adulte) && (x.categories.isEmpty ? !concernes.contains(g) : x.categories.contains(where: visibles.contains)) }
+            let entier = ecartes[g] == nil
+            return l.filter { x in
+                if x.adulte, !adultes { return false }
+                return (x.categories.isEmpty ? entier : x.categories.contains(where: visibles.contains)) || toujours.contains(x.id)
+            }
         }
         c.chaines = garder(chaines, .direct)
         c.films = garder(films, .films)

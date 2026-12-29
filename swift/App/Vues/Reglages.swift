@@ -43,6 +43,12 @@ struct Reglages: View {
             } header: { Text("Ouvrir en premier") } footer: { Text("Le pays déjà déplié en haut de chaque liste.") }
             .listRowBackground(fond)
             Section {
+                if let g = modele.genresAChoisir.first {
+                    Button { navigation.aller(.groupes(g)) } label: {
+                        LabeledContent("Groupes affichés") { HStack(spacing: 8) { Text(modele.partiel ? "Une partie" : "Tous"); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) } }
+                    }
+                    .foregroundStyle(.white)
+                }
                 Button { navigation.aller(.masquees) } label: {
                     LabeledContent("Catégories masquées") { HStack(spacing: 8) { Text("\(modele.masquees.count)"); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) } }
                 }

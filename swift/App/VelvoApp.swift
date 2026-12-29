@@ -96,6 +96,8 @@ enum Lieu: Hashable {
     case oeuvre(Genre, String)
     /// Le programme d’une chaîne.
     case chaine(String)
+    /// Le choix des groupes que l’on garde.
+    case groupes(Genre)
     case ceSoir, favoris, maListe, telechargements, reglages, masquees
 }
 enum Onglet: Hashable { case accueil, direct, films, series, recherche }
@@ -106,6 +108,10 @@ enum Onglet: Hashable { case accueil, direct, films, series, recherche }
     var chemins: [Onglet: [Lieu]] = [:]
     func aller(_ l: Lieu) { chemins[onglet, default: []].append(l) }
     func ouvrir(_ o: Onglet) { onglet = o }
+    /// Ferme ces pages, et celles que l’on avait ouvertes depuis.
+    func quitter(_ perdue: (Lieu) -> Bool) {
+        for (o, l) in chemins { if let i = l.firstIndex(where: perdue) { chemins[o] = Array(l[..<i]) } }
+    }
     /// Une catégorie s’ouvre dans l’onglet de son genre : le retour y mène à l’Annuaire.
     func ouvrir(_ k: Categorie) {
         onglet = switch k.genre { case .direct: .direct; case .films: .films; case .series: .series }
@@ -130,6 +136,15 @@ struct Onglets: View {
         .tabBarMinimizeBehavior(.never)
         .modifier(BarreTele())
         .environment(navigation)
+        // Une page ouverte sur une catégorie que l’on vient de masquer n’a plus rien à montrer.
+        .onChange(of: modele.edition) {
+            navigation.quitter { l in
+                switch l {
+                case let .categorie(_, id), let .tout(_, id): modele.etalage.categorie(id) == nil
+                default: false
+                }
+            }
+        }
         // Ces pages se regardent debout : pendant que le lecteur est couché, elles ne changent pas de mise en page.
         .environment(\.horizontalSizeClass, .compact).environment(\.verticalSizeClass, .regular).environment(\.recouvert, lecture.pleinEcran)
         .fullScreenCover(isPresented: $lecture.pleinEcran) { Lecteur().environment(modele).font(.velvo(17)) }
@@ -151,6 +166,7 @@ struct Onglets: View {
                 case let .tout(g, id): PageTout(genre: g, id: id)
                 case let .oeuvre(g, id): PageOeuvre(genre: g, id: id)
                 case let .chaine(id): PageChaine(id: id)
+                case let .groupes(g): ChoixGroupes(genre: g)
                 case .ceSoir: CeSoir()
                 case .favoris: MesChaines()
                 case .maListe: MaListe()

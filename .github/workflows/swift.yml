@@ -71,7 +71,7 @@ jobs:
         include:
           - { partie: accueil, essais: test1MauvaisCodes test2Connexion test3Accueil test8Pages testRevoir }
           - { partie: direct, essais: test2Connexion test4Direct test5Lecteur }
-          - { partie: films, essais: test2Connexion test6Films test7Film testSerie }
+          - { partie: films, essais: test2Connexion test6Films test7Film testSerie testGroupes }
           - { partie: vlc, essais: testVlcDirect testVlcFilm testVlcSecours }
           - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
     steps:

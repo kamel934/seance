@@ -125,8 +125,7 @@ func uneConnexionRefuseeEstExpliquee(u: String, p: String, erreur: ErreurSource)
     #expect(c.chercher("dernier meridien").films.first?.titre == "Le Dernier Méridien")
     #expect(c.chercher("LEDERNIERMERIDIEN").films.first?.titre == "Le Dernier Méridien")
     #expect(c.chercher("zzzz").vide)
-    let sage = c.filtre(rayons: ["FR|"], adultes: false)
-    #expect(sage.films.count < c.films.count && !sage.films.contains(where: \.adulte))
+    #expect(c.films.contains(where: \.adulte) && !c.filtre(adultes: false).films.contains(where: \.adulte))
 }
 
 /// « 4K » n’est plus dans les titres, mais l’appli l’affiche à côté d’eux : on le tape donc dans la recherche.

@@ -11,6 +11,8 @@ import VelvoCoeur
     var epinglees: [String] = [] { didSet { garder() } }
     /// Catégories que l’on ne veut plus voir.
     var masquees: Set<String> = [] { didSet { garder() } }
+    /// Préfixes du fournisseur que l’on ne garde pas, dans chaque genre. Un nouveau s’affiche donc de lui-même.
+    var ecartes: [Genre: Set<String>] = [:] { didSet { garder() } }
     /// Le pays à ouvrir en premier dans chaque genre ; absent : celui des réglages de l’iPhone.
     var maisons: [Genre: String] = [:] { didSet { garder() } }
     var adultes = false { didSet { garder() } }
@@ -32,7 +34,7 @@ import VelvoCoeur
     var suivis: [String: Suivi] = [:] { didSet { garder() } }
 
     private struct Copie: Codable {
-        var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, maisons: [Genre: String]?, adultes: Bool?
+        var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, ecartes: [Genre: Set<String>]?, maisons: [Genre: String]?, adultes: Bool?
         var avancements: Avancements?, versions: [String: String]?, recherches: [String]?, derniereChaine: String?, tri: Tri?, groupe: Groupe?
         var languesLecture: Langues?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
     }
@@ -44,7 +46,7 @@ import VelvoCoeur
     init() {
         if let d = try? Data(contentsOf: Self.fichier), let c = try? JSONDecoder().decode(Copie.self, from: d) {
             (maListe, chainesFavorites, epinglees, masquees) = (c.maListe ?? [], c.chainesFavorites ?? [], c.epinglees ?? [], c.masquees ?? [])
-            (maisons, adultes, avancements, versions) = (c.maisons ?? [:], c.adultes ?? false, c.avancements ?? [:], c.versions ?? [:])
+            (ecartes, maisons, adultes, avancements, versions) = (c.ecartes ?? [:], c.maisons ?? [:], c.adultes ?? false, c.avancements ?? [:], c.versions ?? [:])
             (recherches, derniereChaine, tri, groupe) = (c.recherches ?? [], c.derniereChaine, c.tri ?? .ajout, c.groupe)
             (languesLecture, hls, source, rappels, suivis) = (c.languesLecture ?? Langues(), c.hls ?? HabitudesHls(), c.source, c.rappels ?? [], c.suivis ?? [:])
         }
@@ -62,7 +64,7 @@ import VelvoCoeur
 
     /// Tout de suite : l’appli part en arrière-plan.
     func ecrire() {
-        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, maisons: maisons, adultes: adultes, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, languesLecture: languesLecture, hls: hls, source: source, rappels: rappels, suivis: suivis)
+        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, adultes: adultes, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, languesLecture: languesLecture, hls: hls, source: source, rappels: rappels, suivis: suivis)
         try? JSONEncoder().encode(c).write(to: Self.fichier, options: .atomic)
     }
 
@@ -89,7 +91,7 @@ import VelvoCoeur
     }
     /// Une appli neuve.
     func oublierTout() {
-        (maListe, chainesFavorites, epinglees, masquees, maisons, adultes) = ([], [], [], [], [:], false)
+        (maListe, chainesFavorites, epinglees, masquees, ecartes, maisons, adultes) = ([], [], [], [], [:], [:], false)
         (avancements, versions, recherches, derniereChaine, tri, groupe) = ([:], [:], [], nil, .ajout, nil)
         (languesLecture, hls, source, rappels, suivis) = (Langues(), HabitudesHls(), nil, [], [:])
     }

@@ -45,6 +45,55 @@ extension Catalogue {
     }
 }
 
+/// Un préfixe du fournisseur, montré ou non : de quoi choisir ceux que l’on garde.
+public struct Prefixe: Identifiable, Sendable, Equatable {
+    /// « EU » ; vide pour les catégories qui n’en ont pas.
+    public var id: String
+    public var nom: String
+    /// Contenus différents : une chaîne rangée dans trois catégories ne compte qu’une fois.
+    public var nombre = 0
+    /// Quelques pays, ou quelques catégories, pour le reconnaître.
+    public var exemples: [String] = []
+    public var images: [String] = []
+}
+
+extension Catalogue {
+    /// Tous les préfixes d’un genre, dans l’ordre du fournisseur. Ce qui est réservé aux adultes n’y est pas : un réglage à part s’en occupe.
+    /// Le pays de l’utilisateur passe en premier dans les exemples et les images : « EU », c’est là que se trouve la France.
+    public func prefixes(_ g: Genre, region: String?, langue: String?) -> [Prefixe] {
+        var l: [Prefixe] = []
+        // Où va chaque catégorie, et celles qui prêtent une image.
+        var ou: [String: Int] = [:], vitrines: [[String]] = [], images: [String: String] = [:]
+        for r in regions(g) where r.rayons.first?.categories.first?.adulte != true {
+            let siens = Set(r.rayons.map(\.rayon).proches(region: region, langue: langue).map(\.id))
+            let pays = r.rayons.filter { siens.contains($0.id) } + r.rayons.filter { !siens.contains($0.id) }
+            let categories = pays.flatMap(\.categories)
+            for k in categories { ou[k.id] = l.count }
+            let noms = pays.count > 1 ? pays.map(\.nom) : categories.map { $0.court.isEmpty ? $0.nom : $0.court }
+            l.append(Prefixe(id: r.id, nom: r.nom, exemples: Array(noms.prefix(6))))
+            vitrines.append(categories.prefix(6).map(\.id))
+        }
+        let montrees = Set(vitrines.joined())
+        func compter<T: Contenu>(_ contenus: [T], _ image: (T) -> String?) {
+            for x in contenus {
+                var vus: [Int] = []
+                for k in x.categories {
+                    guard let i = ou[k] else { continue }
+                    if !vus.contains(i) { vus.append(i); l[i].nombre += 1 }
+                    if montrees.contains(k), images[k] == nil { images[k] = image(x) }
+                }
+            }
+        }
+        switch g {
+        case .direct: compter(chaines, \.logo)
+        case .films: compter(films, \.affiche)
+        case .series: compter(series, \.affiche)
+        }
+        for i in l.indices { for u in vitrines[i].compactMap({ images[$0] }) where !l[i].images.contains(u) { l[i].images.append(u) } }
+        return l
+    }
+}
+
 extension [Region] {
     public var rayons: [RayonVu] { flatMap(\.rayons) }
 

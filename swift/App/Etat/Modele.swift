@@ -37,19 +37,24 @@ nonisolated struct Vitrine: Sendable {
     private(set) var sources: [Source] = []
     private(set) var parSource: [String: Catalogue] = [:]
     private(set) var suivi: [String: SuiviSource] = [:]
-    /// Le catalogue de la source choisie, sans les catégories masquées, prêt à montrer.
+    /// Le catalogue de la source choisie, sans ce que l’on a masqué, prêt à montrer.
     private(set) var etalage = Etalage()
+    /// Change avec lui.
+    private(set) var edition = 0
     private(set) var vitrine = Vitrine()
     /// Le pays ouvert d’office, pour chaque genre.
     private(set) var maisons: [Genre: RayonVu] = [:]
     /// Catégories masquées, pour pouvoir les rendre.
     private(set) var masquees: [Categorie] = []
+    /// Tous les préfixes du fournisseur, gardés ou non, pour pouvoir choisir.
+    private(set) var prefixes: [Genre: [Prefixe]] = [:]
     /// Les catalogues enregistrés ont été relus.
     private(set) var ouvert = false
     /// L’heure, qui avance toute seule à l’écran.
     private(set) var maintenant = Date()
     @ObservationIgnored private var travaux: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var calcul = 0
+    @ObservationIgnored private var refonte: Task<Void, Never>?
 
     init() {
         #if DEBUG
@@ -175,23 +180,66 @@ nonisolated struct Vitrine: Sendable {
         garderSources()
     }
 
-    /// Un réglage a changé : le catalogue affiché est à refaire.
-    func refaire() { Task { await recalculer() } }
+    /// Un réglage a changé : le catalogue affiché est à refaire. Plusieurs changements de suite ne le refont qu’une fois.
+    func refaire(apres attente: Duration = .zero) {
+        refonte?.cancel()
+        refonte = Task {
+            try? await Task.sleep(for: attente)
+            if !Task.isCancelled { await recalculer() }
+        }
+    }
 
     private func recalculer() async {
         calcul += 1
         let celui = calcul
         let voulus = sources.filter { prefs.source == nil || $0.id == prefs.source }.compactMap { parSource[$0.id] }
-        let (adultes, cachees) = (prefs.adultes, prefs.masquees)
-        let r = await Task.detached(priority: .userInitiated) { () -> (Etalage, [Categorie]) in
+        let (adultes, cachees, ecartes, siens, ici) = (prefs.adultes, prefs.masquees, prefs.ecartes, misDeCote, Locale.current)
+        let r = await Task.detached(priority: .userInitiated) { () -> (Etalage, [Categorie], [Genre: [Prefixe]]) in
             let reuni = voulus.count == 1 ? voulus[0] : fusionner(voulus)
-            return (Etalage(reuni.filtre(rayons: [], masquees: cachees, adultes: adultes)), reuni.categories.filter { cachees.contains($0.id) })
+            var prefixes: [Genre: [Prefixe]] = [:]
+            for g in Genre.allCases { prefixes[g] = reuni.prefixes(g, region: ici.region?.identifier, langue: ici.language.languageCode?.identifier) }
+            return (Etalage(reuni.filtre(ecartes: ecartes, masquees: cachees, adultes: adultes, toujours: siens)), reuni.categories.filter { cachees.contains($0.id) }, prefixes)
         }.value
         guard celui == calcul else { return }
-        (etalage, masquees) = r
+        (etalage, masquees, prefixes) = r
+        edition = celui
         await choisirMaisons()
         guide.suivreCatalogue()
         suivis.relire()
+    }
+
+    /// Chaînes aimées, Ma liste, ce que l’on a commencé : tout cela reste, même venu d’un groupe que l’on ne garde pas.
+    private var misDeCote: Set<String> {
+        var l = Set(prefs.chainesFavorites)
+        for cle in prefs.maListe { l.insert(String(cle.drop { $0 != ":" }.dropFirst())) }
+        for a in prefs.avancements.values { l.insert(a.repere.id) }
+        return l
+    }
+
+    // MARK: Choisir ses préfixes
+
+    /// Les genres que le fournisseur range par préfixe.
+    var genresAChoisir: [Genre] { Genre.allCases.filter { (prefixes[$0]?.count ?? 0) > 1 } }
+    /// On n’en garde qu’une partie, quelque part.
+    var partiel: Bool { Genre.allCases.contains { !gardes($0).isEmpty } }
+
+    /// Ceux que l’on garde dans ce genre ; vide : tous sont montrés.
+    func gardes(_ g: Genre) -> Set<String> {
+        let tous = Set((prefixes[g] ?? []).map(\.id)), l = tous.subtracting(prefs.ecartes[g] ?? [])
+        return l.count == tous.count ? [] : l
+    }
+
+    /// Le premier que l’on garde écarte tous les autres ; le dernier que l’on retire les ramène tous.
+    func basculer(_ p: Prefixe, _ g: Genre) {
+        var l = gardes(g)
+        if l.remove(p.id) == nil { l.insert(p.id) }
+        prefs.ecartes[g] = l.isEmpty ? nil : Set((prefixes[g] ?? []).map(\.id)).subtracting(l)
+        refaire(apres: .milliseconds(500))
+    }
+
+    func toutMontrer(_ g: Genre) {
+        prefs.ecartes[g] = nil
+        refaire()
     }
 
     /// Le pays ouvert d’office : celui que l’on a choisi, sinon celui des réglages de l’iPhone.

@@ -8,7 +8,7 @@ struct PageOeuvre: View {
 
     var body: some View {
         if let o = modele.etalage.oeuvre(genre, id) { FicheOeuvre(genre: genre, o: o) } else {
-            VStack { Rien(icone: "film", titre: genre == .films ? "Ce film n’est plus là" : "Cette série n’est plus là", detail: "Ton fournisseur l’a retiré, ou sa source est masquée.") }
+            VStack { Rien(icone: "film", titre: genre == .films ? "Ce film n’est plus là" : "Cette série n’est plus là", detail: genre == .films ? "Ton fournisseur l’a retiré, ou tu as masqué son groupe." : "Ton fournisseur l’a retirée, ou tu as masqué son groupe.") }
                 .frame(maxHeight: .infinity).background(Teinte.fond)
         }
     }

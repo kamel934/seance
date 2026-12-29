@@ -595,6 +595,49 @@ import XCTest
         photo("96-accueil-serie", apres: 3)
     }
 
+    // MARK: Groupes
+
+    /// « Garder uniquement EU et AR » : le reste disparaît des listes et de la recherche, l’appli s’en souvient, et tout revient d’un geste.
+    func testGroupes() {
+        func pastille(_ nom: String) -> XCUIElement { a.buttons[nom].firstMatch }
+        func groupe(_ nom: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(nom), ")).firstMatch }
+        ouvrir()
+        onglet("Direct")
+        present(pastille("VIP"), "pastille VIP", 20)
+        guard toucher(a.buttons["Choisir les groupes"].firstMatch, "choisir les groupes") else { return }
+        photo("18-groupes", apres: 2.5)
+        toucher(groupe("EU"), "groupe EU")
+        toucher(groupe("AR"), "groupe AR")
+        present(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Tu gardes EU et AR.")).firstMatch, "ce que l’on garde")
+        photo("18-groupes-choisis", apres: 1.2)
+        retour()
+        XCTAssertTrue(pastille("VIP").waitForNonExistence(timeout: 20), "VIP est toujours là")
+        present(pastille("EU"), "pastille EU")
+        present(pastille("AR"), "pastille AR")
+        photo("19-direct-eu-ar", apres: 1)
+        onglet("Recherche")
+        let champ = a.searchFields.firstMatch
+        if toucher(champ, "champ de recherche", 20) {
+            // Une catégorie du groupe VIP.
+            champ.typeText("soirees de matchs")
+            present(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Rien pour")).firstMatch, "rien hors des groupes gardés")
+            photo("19-recherche-groupes", apres: 1)
+        }
+        ouvrir()
+        onglet("Direct")
+        present(pastille("EU"), "pastille EU", 20)
+        XCTAssertFalse(pastille("VIP").exists, "le choix est oublié")
+        guard toucher(a.buttons["Choisir les groupes"].firstMatch, "choisir les groupes") else { return }
+        // Les films ont leur propre choix.
+        toucher(a.segmentedControls.buttons["Films"].firstMatch, "groupes de films")
+        photo("19-groupes-films", apres: 2.5)
+        toucher(a.segmentedControls.buttons["Direct"].firstMatch, "groupes de chaînes")
+        toucher(a.buttons["Tout afficher"].firstMatch, "tout afficher")
+        retour()
+        XCTAssertTrue(pastille("VIP").waitForExistence(timeout: 20), "tout n’est pas revenu")
+        photo("19-direct-tout-revenu", apres: 1)
+    }
+
     // MARK: Le reste
 
     func test8Pages() {
