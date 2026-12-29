@@ -83,7 +83,7 @@ jobs:
           - { partie: vlc, essais: testVlcDirect testVlcFilm testVlcSecours }
           - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
           - { partie: portrait, essais: test2Connexion testPresentations, film: testDebout }
-          - { partie: sous-ios26-direct, essais: test1MauvaisCodes test2Connexion test3Accueil test4Direct test5Lecteur, ios: '26' }
+          - { partie: sous-ios26-direct, essais: test1MauvaisCodes test2Connexion test3Accueil test4Direct test5Lecteur testServeurLent, ios: '26' }
           - { partie: sous-ios26-portrait, essais: test2Connexion testPresentations testDebout, ios: '26' }
     steps:
       - uses: actions/checkout@v7

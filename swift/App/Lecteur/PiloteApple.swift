@@ -109,6 +109,9 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     /// Il s’arrête parfois encore quand on passe de lui à nous.
     weak var vlc: PiloteVLC?
     private var attente: Task<Void, Never>?
+    private var reveil: Task<Void, Never>?
+    /// Cette vidéo a déjà dû être rouverte.
+    private var rouverte = false
     /// Appelé quand l’utilisateur rouvre l’appli depuis la petite fenêtre, et quand il la ferme.
     var rouvrir: () -> Void = {}
     var ferme: () -> Void = {}
@@ -129,6 +132,10 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     // MARK: Ordres
 
     func charger(_ e: Essai, depart: Double) {
+        rouverte = false
+        ouvrir(e, depart)
+    }
+    private func ouvrir(_ e: Essai, _ depart: Double) {
         vider(garderPetite: true)
         guard let u = URL(string: e.adresse) else { return signaler(.erreur) }
         self.depart = depart
@@ -142,19 +149,38 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         n.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.signaler(.fin) }.store(in: &parVideo)
         n.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.signaler(.erreur) }.store(in: &parVideo)
         n.publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: i).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.direPistes() }.store(in: &parVideo)
-        guard let vlc, vlc.part else { return demarrer(i) }
+        guard let vlc, vlc.part else { return demarrer(i, e) }
         // En s’arrêtant, VLC coupe le son de toute l’appli.
         attente = Task {
             await vlc.partir()
-            if !Task.isCancelled { demarrer(i) }
+            if !Task.isCancelled { demarrer(i, e) }
         }
     }
-    private func demarrer(_ i: AVPlayerItem) {
+    private func demarrer(_ i: AVPlayerItem, _ e: Essai) {
         SessionSon.ouvrir()
         lecteur.replaceCurrentItem(with: i)
         lecteur.defaultRate = Float(voulue)
         // Une pause a pu être demandée entre-temps.
         if veut { lecteur.play() }
+        if e.hls, let a = i.asset as? AVURLAsset { reveiller(i, a, e) }
+    }
+    /// Quand un serveur met plus longtemps à donner la liste d’une chaîne que ne dure un de ses morceaux, l’iPhone la redemande aussitôt, reçoit la même et n’avance plus.
+    /// Le serveur, lui, est désormais prêt : il suffit de rouvrir.
+    private func reveiller(_ i: AVPlayerItem, _ a: AVURLAsset, _ e: Essai) {
+        let demande = ContinuousClock.now
+        reveil = Task {
+            // Cette question trouve sa réponse dans la liste : elle arrive en même temps.
+            guard (try? await a.load(.variants)) != nil, !rouverte else { return }
+            let retard = ContinuousClock.now - demande
+            try? await Task.sleep(for: .seconds(1))
+            // L’iPhone conseille de rester trois morceaux derrière le direct.
+            let conseil = i.recommendedTimeOffsetFromLive.seconds, morceau = conseil.isFinite && conseil > 0 ? conseil / 3 : 4
+            guard !Task.isCancelled, i === lecteur.currentItem, !pret, i.loadedTimeRanges.isEmpty, retard > .seconds(morceau * 0.9) else { return }
+            rouverte = true
+            let enPause = !veut
+            ouvrir(e, depart)
+            if enPause { pause() }
+        }
     }
 
     func lire() {
@@ -191,6 +217,7 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     private func vider(garderPetite: Bool) {
         parVideo.removeAll()
         attente?.cancel()
+        reveil?.cancel()
         pauseLongue?.cancel()
         (pret, veut, depart, groupes) = (false, false, 0, (nil, nil))
         if !garderPetite, petite?.isPictureInPictureActive == true { petite?.stopPictureInPicture() }

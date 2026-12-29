@@ -43,6 +43,8 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
   const pannes = new Set<string>();
   /** Le compte « demo », modifiable pendant un test. */
   const compte = { fin: Date.UTC(2027, 2, 14, 12) / 1000 };
+  /** Quand chaque chaîne a donné sa dernière liste, pour le compte « lent ». */
+  const listes = new Map<string, number>();
 
   const segments = existsSync(join(VIDEO, 'direct.json')) ? (JSON.parse(readFileSync(join(VIDEO, 'direct.json'), 'utf8')) as { fichier: string; duree: number }[]) : [];
 
@@ -165,14 +167,23 @@ export async function demarrer({ port = 0, hote = '127.0.0.1', volume = 60, mond
     if (flux) {
       const [, genre = 'live', utilisateur, mdp, id, ext] = flux;
       if (mdp !== 'secret' || utilisateur === 'expire') return repondre(res, 403, 'interdit', 'text/plain');
-      if (genre === 'live') return ext === 'm3u8' ? repondre(res, 200, playlistDirect(base, f.direct.some((c) => String(c.id) === id && /HEVC/.test(c.nom)) ? 'h265' : 'hls'), 'application/vnd.apple.mpegurl') : directContinu(req, res);
+      if (genre === 'live' && ext === 'm3u8') {
+        const donner = () => {
+          listes.set(chemin, Date.now());
+          repondre(res, 200, playlistDirect(base, f.direct.some((c) => String(c.id) === id && /HEVC/.test(c.nom)) ? 'h265' : 'hls'), 'application/vnd.apple.mpegurl');
+        };
+        // Le compte « lent » met sept secondes à ouvrir une chaîne ; une fois ouverte, il répond tout de suite.
+        if (utilisateur === 'lent' && Date.now() - (listes.get(chemin) ?? 0) > 5000) return void setTimeout(donner, 7000);
+        return donner();
+      }
+      if (genre === 'live') return directContinu(req, res);
       return ext === 'mkv' ? fichier(req, res, filmMkv(), 'video/x-matroska') : fichier(req, res, join(VIDEO, 'film.mp4'), 'video/mp4');
     }
 
     if (/^\/timeshift\/demo\/secret\/\d+\/\d{4}-\d\d-\d\d:\d\d-\d\d\/\d+\.m3u8$/.test(chemin)) return repondre(res, 200, playlistFinie(base), 'application/vnd.apple.mpegurl');
 
     const utilisateur = u.searchParams.get('username') ?? '';
-    const valide = u.searchParams.get('password') === 'secret' && ['demo', 'expire', 'sanshls', 'bloque'].includes(utilisateur);
+    const valide = u.searchParams.get('password') === 'secret' && ['demo', 'expire', 'sanshls', 'lent', 'bloque'].includes(utilisateur);
     if (utilisateur === 'bloque') return repondre(res, 403, '<html>Forbidden</html>', 'text/html');
 
     if (chemin === '/player_api.php') return api(res, u, base, valide, utilisateur, image);

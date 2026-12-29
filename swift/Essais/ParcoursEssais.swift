@@ -229,6 +229,38 @@ import XCTest
         XCTAssertTrue(a.navigationBars.buttons["BackButton"].firstMatch.waitForExistence(timeout: 5), "la liste des chaînes ne revient pas")
     }
 
+    /// Un fournisseur qui met sept secondes à ouvrir une chaîne : sous iOS 26, le lecteur d’Apple reste alors bloqué si l’on ne rouvre pas.
+    func testServeurLent() {
+        ouvrir(remise: true)
+        UIPasteboard.general.string = "Serveur : \(serveur)\nIdentifiant : lent\nMot de passe : secret"
+        toucher(a.descendants(matching: .any)["coller"].firstMatch, "coller", 12)
+        accueilPret()
+        onglet("Direct")
+        toucher(bouton("Generales"), "catégorie", 20)
+        attendre(2)
+        toucher(bouton("Une"), "chaîne")
+        let debut = Date()
+        while !image, Date().timeIntervalSince(debut) < 45 { attendre(0.5) }
+        XCTAssertTrue(image, "la chaîne ne part pas")
+        print("MESURE serveur lent : image au bout de \(Int(Date().timeIntervalSince(debut))) s")
+        photo("85-serveur-lent", apres: 1)
+        XCTAssertFalse(parVlc(), "VLC a pris le relais")
+        fermerLecteur()
+    }
+    /// L’écran montre-t-il autre chose que du noir, de part et d’autre des commandes ? Couché ou debout, ces points sont dans l’image.
+    private var image: Bool {
+        guard let g = XCUIScreen.main.screenshot().image.cgImage else { return false }
+        return [(0.32, 0.3), (0.68, 0.3), (0.32, 0.7), (0.68, 0.7)].contains { x, y in
+            guard let un = g.cropping(to: CGRect(x: Double(g.width) * x, y: Double(g.height) * y, width: 1, height: 1)) else { return false }
+            var p = [UInt8](repeating: 0, count: 4)
+            p.withUnsafeMutableBytes { m in
+                let c = CGContext(data: m.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                c?.draw(un, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return Int(p[0]) + Int(p[1]) + Int(p[2]) > 90
+        }
+    }
+
     /// Une chaîne en H.265 : l’iPhone n’en joue que le son. VLC prend le relais, et la fois d’après il passe le premier.
     func testVlcSecours() {
         ouvrir(remise: true)
