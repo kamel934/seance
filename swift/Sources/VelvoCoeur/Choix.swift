@@ -145,16 +145,50 @@ struct Requete {
     private static func commenceUnMot(_ m: [UInt8], _ c: Octets) -> Bool { c.indices.contains { ($0 == 0 || c[$0 - 1] == 32) && la(m, c, $0) } }
 
     /// À correspondance égale, ce qui est rangé dans les catégories `chez` passe devant, puis le titre le plus court.
-    func trier<T: Contenu>(_ l: [T], _ limite: Int, chez: Set<String>) -> [T] {
+    func trier<T: Contenu>(_ l: [T], _ limite: Int, chez: Set<String>, qualite: QualiteDemandee? = nil) -> [T] {
         var trouves: [(ordre: Int, i: Int)] = []
         for i in l.indices {
-            guard let r = rang(l[i].cle) else { continue }
+            guard let r = rang(l[i].cle) ?? qualite?.rang(l[i]) else { continue }
             let loin = l[i].categories.contains(where: chez.contains) ? 0 : 1
-            trouves.append(((r * 2 + loin) * 10_000 + min(l[i].cle.utf8.count, 9_999), i))
+            // Une qualité seule garde l’ordre de la liste : les films les plus récents d’abord.
+            let longueur = r == QualiteDemandee.seule ? 0 : min(l[i].cle.utf8.count, 9_999)
+            trouves.append(((r * 2 + loin) * 10_000 + longueur, i))
         }
         trouves.sort { ($0.ordre, $0.i) < ($1.ordre, $1.i) }
         return trouves.prefix(limite).map { l[$0.i] }
     }
+}
+
+/// La qualité tapée dans une recherche : « tf1 4k ». Les titres en sont nettoyés : elle se lit sur leurs versions.
+struct QualiteDemandee {
+    /// Rang d’un contenu trouvé pour sa seule qualité, après tous ceux dont le titre convient.
+    static let seule = 10
+    /// Du mieux, c’est encore ce que l’on demande : « hd » trouve aussi la 4K.
+    private static let ecrites: [String: [Qualite]] = [
+        "4k": [.uhd], "uhd": [.uhd], "2160p": [.uhd],
+        "fhd": [.uhd, .fhd], "1080p": [.uhd, .fhd],
+        "hd": [.uhd, .fhd, .hd], "720p": [.uhd, .fhd, .hd],
+    ]
+    private let voulues: [Qualite]
+    /// Le reste de la saisie ; absent quand on n’a tapé qu’une qualité.
+    private let titre: Requete?
+
+    init?(_ saisie: String) {
+        let s = plat(saisie).replacingOccurrences(of: "ultra hd", with: "uhd").replacingOccurrences(of: "full hd", with: "fhd")
+        let mots = s.split(separator: " ").map(String.init)
+        guard let q = mots.compactMap({ Self.ecrites[$0] }).first else { return nil }
+        voulues = q
+        titre = Requete(mots.filter { Self.ecrites[$0] == nil }.joined(separator: " "))
+    }
+
+    /// Un titre qui n’existe pas dans cette qualité passe après ceux qui l’ont, plutôt que de ne rien montrer.
+    func rang<T: Contenu>(_ x: T) -> Int? {
+        guard let titre else { return existe(x) ? Self.seule : nil }
+        guard let r = titre.rang(x.cle) else { return nil }
+        return existe(x) ? r : r + 5
+    }
+
+    private func existe<T: Contenu>(_ x: T) -> Bool { x.versions.contains { v in v.qualite.map { voulues.contains($0) } ?? false } }
 }
 
 extension Catalogue {
@@ -162,9 +196,10 @@ extension Catalogue {
     public func chercher(_ saisie: String, limite: Int = 300, chez: Set<String> = []) -> Resultats {
         var r = Resultats()
         guard let q = Requete(saisie) else { return r }
-        r.chaines = q.trier(chaines, limite, chez: chez)
-        r.films = q.trier(films, limite, chez: chez)
-        r.series = q.trier(series, limite, chez: chez)
+        let qualite = QualiteDemandee(saisie)
+        r.chaines = q.trier(chaines, limite, chez: chez, qualite: qualite)
+        r.films = q.trier(films, limite, chez: chez, qualite: qualite)
+        r.series = q.trier(series, limite, chez: chez, qualite: qualite)
         return r
     }
 }

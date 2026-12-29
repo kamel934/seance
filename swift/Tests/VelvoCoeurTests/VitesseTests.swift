@@ -82,7 +82,7 @@ private func rangSimple(_ saisie: String, _ cle: String) -> Int? {
     mesurer("60 000 mises à plat", sous: .seconds(1)) { for n in noms { _ = plat(n) } }
     mesurer("recherche simple de « canal du »", sous: .seconds(20)) { _ = c.films.filter { rangSimple("canal du", $0.cle) != nil } }
     let chez = Set(c.categories.prefix(10).map(\.id))
-    for s in ["l", "ca", "canal du", "dernier meridien 599", "coeurdevelours", "zzzz"] {
+    for s in ["l", "ca", "canal du", "dernier meridien 599", "coeurdevelours", "4k", "canal 4k", "zzzz"] {
         var n = 0
         mesurer("recherche de « \(s) »", sous: .milliseconds(150)) { n = c.chercher(s, limite: 200, chez: chez).films.count }
         #expect((n == 0) == (s == "zzzz"))

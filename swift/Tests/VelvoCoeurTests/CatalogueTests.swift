@@ -129,6 +129,30 @@ func uneConnexionRefuseeEstExpliquee(u: String, p: String, erreur: ErreurSource)
     #expect(sage.films.count < c.films.count && !sage.films.contains(where: \.adulte))
 }
 
+/// « 4K » n’est plus dans les titres, mais l’appli l’affiche à côté d’eux : on le tape donc dans la recherche.
+@Test func laRechercheComprendLaQualite() throws {
+    var b = Brut()
+    b.categories = [(genre: .direct, cle: "1", nom: "EU | UK SPORTS"), (genre: .direct, cle: "2", nom: "EU | FRANCE CINEMA"), (genre: .films, cle: "3", nom: "[FR] FILMS 4K"), (genre: .films, cle: "4", nom: "[FR] ACTION")]
+    let chaines = [("UK| ARENA UHD", "1"), ("FR| HEXA HD", "2"), ("FR| HEXA UHD", "2"), ("FR| HEXA CLUB HD", "2"), ("FR| FUGUE HD", "2"), ("FR| COMETE SD", "2")]
+    for (i, x) in chaines.enumerated() { b.chaines.append(ChaineBrute(nom: x.0, categories: [x.1], acces: AccesFlux(flux: "c\(i)"))) }
+    let films = [("La Veilleuse", "3"), ("Parasols", "4"), ("Le Grand Plongeon", "3"), ("Parasols et Pluie 4K", "4")]
+    for (i, x) in films.enumerated() { b.films.append(OeuvreBrute(nom: x.0, ajout: Double(i), categories: [x.1], acces: AccesFlux(flux: "f\(i)"))) }
+    let c = Etalage(try construireCatalogue(b, source: "s")).catalogue
+    let chez = Set(c.categories.filter { $0.id.contains("france") || $0.genre == .films }.map(\.id))
+    func trouvees(_ s: String) -> [String] { c.chercher(s, chez: chez).chaines.map { $0.nom.lowercased() } }
+    #expect(c.chaines.count == 5, "les deux copies de HEXA n’en font qu’une")
+    // Une qualité seule : le pays de l’utilisateur d’abord.
+    #expect(trouvees("4K") == ["hexa", "arena"])
+    #expect(trouvees("hd").count == 4)
+    // Avec un nom : celles qui l’ont d’abord, puis celles qui ne l’ont pas.
+    for s in ["hexa 4k", "HEXA UHD", "hexa ultra hd", "2160p hexa"] { #expect(trouvees(s) == ["hexa", "hexa club"], "\(s)") }
+    #expect(trouvees("fugue 4k") == ["fugue"])
+    #expect(trouvees("zzzz 4k").isEmpty)
+    // La qualité vient aussi du nom de la catégorie ; les derniers ajouts d’abord.
+    #expect(c.chercher("4k", chez: chez).films.map(\.titre) == ["Parasols et Pluie", "Le Grand Plongeon", "La Veilleuse"])
+    #expect(c.chercher("parasols 4k", chez: chez).films.map(\.titre) == ["Parasols et Pluie", "Parasols"])
+}
+
 /// Dans la liste des versions, seul ce qui les distingue se lit.
 @Test func uneVersionSeNommeParCeQuiLaDistingue() {
     func version(_ q: Qualite, _ l: Langue?, _ ext: String? = nil, _ source: String = "a") -> Version {

@@ -9,8 +9,8 @@ import XCTest
 
     // MARK: Outils
 
-    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone. `sansPetite` : la quitter revient à éteindre l’écran, aucune petite fenêtre ne s’ouvre.
-    private func ouvrir(remise: Bool = false, verrou: Bool = false, sansPetite: Bool = false) {
+    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone.
+    private func ouvrir(remise: Bool = false, verrou: Bool = false) {
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
@@ -20,10 +20,9 @@ import XCTest
         a.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
         if verrou { a.launchEnvironment["VELVO_VERROU"] = "1" }
-        if sansPetite { a.launchEnvironment["VELVO_SANS_PETITE"] = "1" }
         a.launch()
     }
-    /// Garde aussi une photo de l’iPhone pendant que l’on est ailleurs.
+    /// Garde aussi une photo de l’iPhone pendant que l’on est ailleurs. Simulé, il n’ouvre jamais la petite fenêtre : quitter l’appli revient à éteindre l’écran.
     private func quitterEtRevenir(_ nom: String) {
         XCUIDevice.shared.press(.home)
         let limite = Date().addingTimeInterval(15)
@@ -220,7 +219,7 @@ import XCTest
         // D’une chaîne à l’autre, puis dehors : VLC s’arrête deux fois, et l’appli répond toujours.
         toucher(a.buttons["Chaîne suivante"].firstMatch, "chaîne suivante")
         photo("79-vlc-chaine-suivante", apres: 9)
-        quitterEtRevenir("83-vlc-petite-fenetre")
+        quitterEtRevenir("83-vlc-quittee")
         commandes()
         XCTAssertTrue(a.buttons["Pause"].firstMatch.waitForExistence(timeout: 12), "la chaîne ne joue plus au retour")
         photo("84-vlc-retour", apres: 1)
@@ -252,7 +251,7 @@ import XCTest
 
     /// Un vrai MKV, avec deux langues et deux sous-titres.
     func testVlcFilm() {
-        ouvrir(sansPetite: true)
+        ouvrir()
         onglet("Recherche")
         let champ = a.searchFields.firstMatch
         guard toucher(champ, "champ de recherche", 20) else { return }
@@ -387,7 +386,7 @@ import XCTest
     }
 
     func test5Lecteur() {
-        ouvrir(sansPetite: true)
+        ouvrir()
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
@@ -466,6 +465,11 @@ import XCTest
         let champ = a.searchFields.firstMatch
         if toucher(champ, "champ de recherche") {
             photo("33-recherche-vide", apres: 1)
+            // Ce qui se lit à côté d’un nom se tape aussi.
+            champ.typeText("hexa 4k")
+            present(bouton("HEXA, 4K"), "une chaîne trouvée par sa qualité")
+            photo("33-recherche-4k", apres: 1)
+            champ.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
             champ.typeText("mar")
             photo("34-recherche", apres: 2.5)
             champ.typeText("\n")
@@ -515,7 +519,7 @@ import XCTest
         attendre(2.5)
         XCTAssertEqual(minutage(), 100, accuracy: 20, "la frise ne mène pas au milieu")
         suivi()
-        quitterEtRevenir("46-film-petite-fenetre")
+        quitterEtRevenir("46-film-quitte")
         commandes()
         photo("46-film-retour", apres: 1)
         fermerLecteur()

@@ -74,22 +74,29 @@ public struct HabitudesHls: Codable, Sendable, Equatable {
         var source: String, date: Date
         /// C’est le format de la chaîne qui coince, pas le fournisseur.
         var format: Bool
+        /// Une chaîne lourde, que l’iPhone n’a pas su montrer : celles du même fournisseur sont sans doute au même format.
+        var lourde: Bool
     }
     /// Par chaîne.
     private var ratees: [String: Ratee] = [:]
     /// Par fournisseur : la dernière fois que le HLS a marché.
     private var reussites: [String: Date] = [:]
+    /// Les chaînes lourdes que l’iPhone montre bien lui-même.
+    private var montrees: Set<String> = []
     public init() {}
 
     /// `e` montre une image ; les autres, avant lui, n’avaient rien donné.
     public mutating func retenir(_ e: Essai, apres echecs: [Echec], date: Date = Date()) {
         guard let v = e.version else { return }
+        let cle = Self.cle(v), lourde = Self.lourde(v)
         if e.hls {
-            ratees[Self.cle(v)] = nil
+            ratees[cle] = nil
             reussites[v.source] = date
+            if lourde { montrees.insert(cle) }
         } else if let r = echecs.first(where: { $0.essai.hls && $0.essai.version == v }) {
             ratees = ratees.filter { Self.recent($0.value.date, date) }
-            ratees[Self.cle(v)] = Ratee(source: v.source, date: r.voulu ? .distantFuture : date, format: r.sansImage || v.hevc || v.qualite == .uhd)
+            ratees[cle] = Ratee(source: v.source, date: r.voulu ? .distantFuture : date, format: r.sansImage || lourde, lourde: lourde && !r.voulu)
+            montrees.remove(cle)
         }
     }
 
@@ -102,13 +109,17 @@ public struct HabitudesHls: Codable, Sendable, Equatable {
         return r
     }
 
-    /// Deux chaînes ordinaires ratées sans une réussite depuis : c’est le fournisseur.
+    /// Une chaîne lourde ratée annonce les autres. Deux chaînes ordinaires ratées sans une réussite depuis : c’est le fournisseur.
     private func vlcDAbord(_ v: Version, _ date: Date) -> Bool {
-        if let r = ratees[Self.cle(v)], Self.recent(r.date, date) { return true }
+        let cle = Self.cle(v), siennes = ratees.values.filter { $0.source == v.source && Self.recent($0.date, date) }
+        if let r = ratees[cle], Self.recent(r.date, date) { return true }
+        if Self.lourde(v), !montrees.contains(cle), siennes.contains(where: \.lourde) { return true }
         let depuis = reussites[v.source] ?? .distantPast
-        return ratees.values.filter { $0.source == v.source && !$0.format && $0.date > depuis && Self.recent($0.date, date) }.count >= 2
+        return siennes.filter { !$0.format && $0.date > depuis }.count >= 2
     }
 
+    /// Annoncée en 4K ou en H.265.
+    private static func lourde(_ v: Version) -> Bool { v.hevc || v.qualite == .uhd }
     private static func recent(_ d: Date, _ maintenant: Date) -> Bool { maintenant.timeIntervalSince(d) < 7 * 86_400 }
     /// Une empreinte, jamais l’adresse : elle contient souvent les codes.
     private static func cle(_ v: Version) -> String {

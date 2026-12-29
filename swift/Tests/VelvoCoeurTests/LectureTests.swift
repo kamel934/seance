@@ -48,6 +48,30 @@ private func rater(_ h: inout HabitudesHls, _ v: Version, sansImage: Bool = fals
     #expect(moteurs(chaine(10), h) == [.apple, .vlc])
 }
 
+/// La première chaîne en 4K perd quelques secondes à passer d’un lecteur à l’autre ; pas les suivantes.
+@Test func uneChaineEn4KPrepareLesAutres() {
+    var quatreK = Etiquettes()
+    quatreK.qualite = .uhd
+    func v(_ n: Int, _ source: String = "x") -> Version { Version(source, AccesFlux(flux: "\(n)"), quatreK) }
+    var h = HabitudesHls()
+    #expect(moteurs(v(1), h) == [.apple, .vlc])
+    rater(&h, v(1), sansImage: true)
+    #expect(moteurs(v(2), h) == [.vlc, .apple])
+    #expect(moteurs(chaine(3), h) == [.apple, .vlc], "les chaînes ordinaires n’y sont pour rien")
+    #expect(moteurs(v(2), h, Date().addingTimeInterval(8 * 86_400)) == [.apple, .vlc])
+    // Le lecteur de l’iPhone, choisi pour l’une d’elles, le reste pour elle seule.
+    let l = essayer(v(2))
+    h.retenir(l[0], apres: [Echec(l[1], voulu: true)])
+    #expect(moteurs(v(2), h) == [.apple, .vlc])
+    #expect(moteurs(v(4), h) == [.vlc, .apple])
+    // VLC choisi à la main ne dit rien des autres.
+    var aLaMain = HabitudesHls()
+    let m = essayer(v(5))
+    aLaMain.retenir(m[1], apres: [Echec(m[0], sansImage: true, voulu: true)])
+    #expect(moteurs(v(5), aLaMain) == [.vlc, .apple])
+    #expect(moteurs(v(6), aLaMain) == [.apple, .vlc])
+}
+
 @Test func leHlsQuiMarcheDisculpeLeFournisseur() {
     var h = HabitudesHls()
     rater(&h, chaine(1))

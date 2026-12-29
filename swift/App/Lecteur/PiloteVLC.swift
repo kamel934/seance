@@ -276,8 +276,6 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
     func rafraichir() { fenetre?.invalidatePlaybackState() }
 
     func mediaController() -> (any VLCPictureInPictureMediaControlling)? { self }
-    /// VLC le demande à chaque vidéo.
-    @objc func canStartPictureInPictureAutomaticallyFromInline() -> Bool { PetiteFenetre.seule }
     func pictureInPictureReady() -> ((any VLCPictureInPictureWindowControlling)?) -> Void {
         { [weak self] f in
             self?.fenetre = f
