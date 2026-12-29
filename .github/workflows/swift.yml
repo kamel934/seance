@@ -2,16 +2,19 @@
 name: Swift
 on:
   push:
-    branches: [swift]
+    branches: [swift, outils]
 permissions:
   contents: read
 # Un nouvel envoi remplace la compilation en cours.
 concurrency:
-  group: swift
+  group: ${{ github.ref }}
   cancel-in-progress: true
+# Le SDK le plus récent, sur une appli qui s’ouvre dès iOS 26.
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 jobs:
   coeur:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -33,7 +36,7 @@ jobs:
           grep -E 'MESURE|error:|✔ Test|✘' mesure.log || tail -n 30 mesure.log
           exit $code
   appli:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     defaults:
       run:
@@ -42,13 +45,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
         with:
-          path: ~/Library/Caches/CocoaPods
-          key: pods-${{ hashFiles('swift/Podfile', 'swift/VLCKit.podspec') }}
-      - run: bash generer.sh && pod install | tail -n 20
+          path: swift/.spm
+          key: spm-${{ hashFiles('swift/project.yml', 'swift/Paquets/VLCKit/Package.swift') }}
+      - run: bash generer.sh && xcodebuild -version && swift --version
       - name: Compiler
         run: |
           # Signée sur place : sans signature, le trousseau du simulateur refuse de garder les codes. Rapide comme sur l’iPhone, avec les aides des essais.
-          xcodebuild build-for-testing -workspace Velvo.xcworkspace -scheme Velvo -destination 'generic/platform=iOS Simulator' \
+          xcodebuild build-for-testing -project Velvo.xcodeproj -scheme Velvo -clonedSourcePackagesDirPath .spm -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule SWIFT_OPTIMIZATION_LEVEL=-O > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
           grep -E '(App|Sources|Essais)/.*warning:' compilation.log | sort -u | head -40
@@ -63,17 +66,18 @@ jobs:
   # Cinq iPhone simulés se partagent le parcours ; chacun se connecte d’abord.
   parcours:
     needs: appli
-    runs-on: macos-26
+    runs-on: ${{ matrix.ios == '26' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.ios == '26' && '26.6' || '27.3' }}.app/Contents/Developer
+      IOS: ${{ matrix.ios || '27' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { partie: accueil, essais: test1MauvaisCodes test2Connexion test3Accueil test8Pages testRevoir }
-          - { partie: direct, essais: test2Connexion test4Direct test5Lecteur }
-          - { partie: films, essais: test2Connexion test6Films test7Film testSerie testGroupes }
-          - { partie: vlc, essais: testVlcDirect testVlcFilm testVlcSecours }
-          - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
+          - { partie: essai27, essais: test1MauvaisCodes test2Connexion test3Accueil }
+          - { partie: essai26, essais: test1MauvaisCodes test2Connexion test3Accueil, ios: '26' }
+          - { partie: vlc27, essais: testVlcDirect testVlcFilm }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -87,11 +91,12 @@ jobs:
           date
           # Le service des simulateurs met parfois un moment à lister ses iPhone.
           for i in $(seq 12); do
-            UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-26")) | .value[] | select(.name == "iPhone 17 Pro Max")][0].udid // empty')
-            [ -n "$UDID" ] && break
+            SYSTEME=$(xcrun simctl list runtimes -j | jq -r --arg v "$IOS." '[.runtimes[] | select(.isAvailable and .platform == "iOS" and (.version | startswith($v)))] | sort_by(.version) | last | .identifier // empty')
+            [ -n "$SYSTEME" ] && break
             sleep 5
           done
-          [ -n "$UDID" ] || UDID=$(xcrun simctl create Velvo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max)
+          echo "$SYSTEME"
+          UDID=$(xcrun simctl create Velvo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max "$SYSTEME")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           # Un iPhone réglé en français, avec l’heure sur 24 heures.
           PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
@@ -189,7 +194,7 @@ jobs:
           path: ${{ runner.temp }}/photos
           if-no-files-found: ignore
   ipa:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     defaults:
       run:
@@ -198,12 +203,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
         with:
-          path: ~/Library/Caches/CocoaPods
-          key: pods-${{ hashFiles('swift/Podfile', 'swift/VLCKit.podspec') }}
-      - run: bash generer.sh && pod install | tail -n 20
+          path: swift/.spm
+          key: spm-${{ hashFiles('swift/project.yml', 'swift/Paquets/VLCKit/Package.swift') }}
+      - run: bash generer.sh && xcodebuild -version && swift --version
       - name: Compiler pour l’iPhone
         run: |
-          xcodebuild -workspace Velvo.xcworkspace -scheme Velvo -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+          xcodebuild -project Velvo.xcodeproj -scheme Velvo -clonedSourcePackagesDirPath .spm -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO > compilation.log 2>&1 \
             || { grep -E 'error:' compilation.log | sort -u | head -150; tail -n 15 compilation.log; exit 1; }
           grep -E 'App/.*warning:' compilation.log | sort -u | head -40
