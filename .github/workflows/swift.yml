@@ -74,6 +74,7 @@ jobs:
           - { partie: films, essais: test2Connexion test6Films test7Film testSerie testGroupes }
           - { partie: vlc, essais: testVlcDirect testVlcFilm testVlcSecours }
           - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
+          - { partie: portrait, essais: test2Connexion testPresentations, film: testDebout }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -171,9 +172,9 @@ jobs:
             return $reussi
           }
           if [ -n "$FILM" ]; then
-            # La visite filmée, du début à la fin : l’iPhone simulé commence parfois à filmer avec vingt secondes de retard.
+            # Filmé du début à la fin : l’iPhone simulé commence parfois à filmer avec vingt secondes de retard.
             filmer || filmer || code=1
-            avconvert --source brut.mp4 --output "$RUNNER_TEMP/photos/demo.mp4" --preset Preset1920x1080 || cp brut.mp4 "$RUNNER_TEMP/photos/demo.mp4"
+            avconvert --source brut.mp4 --output "$RUNNER_TEMP/photos/$PARTIE.mp4" --preset Preset1920x1080 || cp brut.mp4 "$RUNNER_TEMP/photos/$PARTIE.mp4"
           fi
           grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" "$J" | sort -u | head -80
           find ~/Library/Logs/DiagnosticReports -name 'Velvo*' -exec cp {} "$RUNNER_TEMP/photos/" \;

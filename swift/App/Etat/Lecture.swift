@@ -17,6 +17,10 @@ import VelvoCoeur
     var pleinEcran = false
     /// Il s’en va : il n’en reste que du noir, le temps que l’écran se redresse.
     private(set) var sEnVa = false
+    /// Couché sur tout l’écran ; sinon debout, avec la suite sous l’image.
+    private(set) var couche = true
+    /// Comment on tient vraiment l’iPhone ; inconnu tant qu’il est à plat.
+    @ObservationIgnored private var tenuCouche: Bool?
     @ObservationIgnored private var fermeture: Task<Void, Never>?
     /// La télécommande de la télé est ouverte.
     var telecommande = false
@@ -88,7 +92,8 @@ import VelvoCoeur
 
     /// Ce que l’on voit, ou ce qui passe sur la télé.
     var media: Media? { tele.connexion == .faite ? tele.media : seance.media }
-    var chaineEnCours: Chaine? { media.flatMap { $0.genre == .direct ? modele.etalage.chaine(String($0.cle.dropFirst(7))) : nil } }
+    var chaineEnCours: Chaine? { media.flatMap(chaine(de:)) }
+    func chaine(de m: Media) -> Chaine? { m.genre == .direct ? modele.etalage.chaine(String(m.cle.dropFirst(7))) : nil }
 
     /// Chaîne suivante (1) ou précédente (-1).
     func zapper(_ pas: Int) {
@@ -113,15 +118,53 @@ import VelvoCoeur
         seance.fermer()
         ecranVerrouille.eteindre()
     }
-    private func ouvrirPleinEcran() {
+    /// `commeAvant` : au retour de la petite fenêtre, dans le sens où on l’avait laissé.
+    private func ouvrirPleinEcran(commeAvant: Bool = false) {
         fermeture?.cancel()
-        // Rappelé alors qu’il s’en allait.
-        if pleinEcran, sEnVa { DelegueAppli.tourner(paysage: true) }
+        if !pleinEcran || sEnVa {
+            tenuCouche = Self.tenue
+            if tenuCouche == true { couche = true } else if !commeAvant { couche = !modele.prefs.debout }
+            // Rappelé alors qu’il s’en allait.
+            if pleinEcran { DelegueAppli.tourner(paysage: couche) }
+        }
         (sEnVa, pleinEcran) = (false, true)
+    }
+
+    // MARK: Couché ou debout
+
+    /// Le bouton du lecteur : les prochaines vidéos s’ouvriront de la même façon.
+    func tourner() {
+        coucher(!couche)
+        modele.prefs.debout = !couche
+    }
+    private func coucher(_ oui: Bool) {
+        guard pleinEcran, !sEnVa, couche != oui else { return }
+        couche = oui
+        DelegueAppli.tourner(paysage: oui)
+    }
+    /// L’iPhone a bougé : s’il a vraiment changé de sens, l’image suit. Le verrouillage de la rotation d’iOS l’en empêche.
+    func pivoter() {
+        guard let t = Self.tenue, t != tenuCouche else { return }
+        // Posé à plat puis repris debout : on le tient comme au lancement d’une vidéo, il n’a pas tourné.
+        let vrai = tenuCouche != nil || t
+        tenuCouche = t
+        if vrai { coucher(t) }
+    }
+    private static var tenue: Bool? {
+        switch UIDevice.current.orientation {
+        case .landscapeLeft, .landscapeRight: true
+        case .portrait: false
+        default: nil
+        }
     }
     /// L’écran se redresse, puis le lecteur se referme. En même temps, iOS hésiterait entre couché et debout, et les pages du dessous garderaient des marges d’écran couché.
     @discardableResult private func quitterPleinEcran(apres attente: Double = 0) -> Task<Void, Never>? {
         guard pleinEcran, !sEnVa else { return fermeture }
+        // Debout, il n’y a rien à redresser : il se referme aussitôt.
+        if attente == 0, DelegueAppli.debout {
+            pleinEcran = false
+            return nil
+        }
         sEnVa = true
         fermeture = Task {
             if attente > 0 { try? await Task.sleep(for: .seconds(attente)) }
@@ -134,7 +177,7 @@ import VelvoCoeur
 
     /// La petite fenêtre : on y revient d’un geste, et la fermer arrête la vidéo.
     private func brancher() {
-        let rouvrir = { [unowned self] in if seance.media != nil { ouvrirPleinEcran() } }
+        let rouvrir = { [unowned self] in if seance.media != nil { ouvrirPleinEcran(commeAvant: true) } }
         let ferme = { [unowned self] in if !pleinEcran || sEnVa { arreter() } }
         (apple.rouvrir, apple.ferme, vlc.rouvrir, vlc.ferme, apple.vlc) = (rouvrir, ferme, rouvrir, ferme, vlc)
     }

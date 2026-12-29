@@ -28,8 +28,8 @@ private struct Depart: View {
 @Observable final class DelegueAppli: NSObject, UIApplicationDelegate {
     /// Absent tant que rien de ce que l’appli a gardé ne se laisse lire : iOS la prépare parfois avant le premier déverrouillage de l’iPhone. Elle se croirait neuve, et effacerait tout en l’enregistrant.
     private(set) var modele: Modele?
-    /// Le lecteur se regarde couché, tout le reste debout.
-    static var paysage = false
+    /// Seul le lecteur se couche ; tout le reste se regarde debout.
+    private static var paysage = false
 
     @discardableResult func ouvrir() -> Modele {
         if let modele { return modele }
@@ -41,6 +41,8 @@ private struct Depart: View {
 
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         if Fichiers.lisibles { ouvrir() }
+        // Le lecteur suit l’iPhone quand on le tourne.
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         if let f = UIFont(name: "InstrumentSans-SemiBold", size: 11) { for e in [UIControl.State.normal, .selected] { UITabBarItem.appearance().setTitleTextAttributes([.font: f], for: e) } }
         return true
     }
@@ -62,11 +64,14 @@ private struct Depart: View {
         }
     }
 
+    /// L’écran est debout, et n’a pas à bouger.
+    static var debout: Bool { !paysage && UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.allSatisfy { $0.effectiveGeometry.interfaceOrientation.isPortrait } }
+
     /// Remet l’écran debout, et attend la fin du mouvement.
     static func redresser() async {
+        if debout { return }
         tourner(paysage: false)
-        func debout() -> Bool { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.allSatisfy { $0.effectiveGeometry.interfaceOrientation.isPortrait } }
-        for _ in 0..<40 where !debout() { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<40 where !debout { try? await Task.sleep(for: .milliseconds(50)) }
         try? await Task.sleep(for: .milliseconds(400))
     }
 }

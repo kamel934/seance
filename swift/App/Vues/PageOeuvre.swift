@@ -57,7 +57,6 @@ private struct FicheOeuvre: View {
         .sheet(isPresented: $versions) { ChoixVersion(cle: Une.cle(genre, o.id), versions: toutesVersions) }
         .sheet(isPresented: $televiseurs) { ChoixTele(media: aLancer) }
         .task(id: o.id) { await charger() }
-        .task(id: saison) { if let saison { await modele.fiches.chargerSaison(o, saison) } }
     }
 
     private func charger() async {
@@ -216,27 +215,38 @@ private struct FicheOeuvre: View {
     // MARK: Épisodes
 
     @ViewBuilder private var episodes: some View {
-        let tous = f?.episodes ?? [], saisons = Array(Set(tous.map(\.saison))).sorted()
-        if !tous.isEmpty {
-            let s = saison ?? saisons.first ?? 1, inedits = modele.suivis.inedits(o.id)
-            VStack(alignment: .leading, spacing: 6) {
-                if saisons.count > 1 {
-                    Menu {
-                        ForEach(saisons, id: \.self) { n in Button { saison = n } label: { if n == s { Label(nomSaison(n), systemImage: "checkmark") } else { Text(nomSaison(n)) } } }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(nomSaison(s)).font(.velvo(24, .gras)).tracking(-0.4)
-                            Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold)).foregroundStyle(Teinte.secondaire)
-                        }
-                        .foregroundStyle(.white).frame(minHeight: 44)
-                    }
-                    .padding(.horizontal, marge)
-                } else { Text("Épisodes").font(.velvo(24, .gras)).tracking(-0.4).padding(.horizontal, marge).frame(minHeight: 44) }
-                LazyVStack(spacing: 4) { ForEach(tous.filter { $0.saison == s }) { e in LigneEpisode(o: o, e: e, tous: tous, nouveau: inedits.contains(e.id), fond: f?.fiche.fond ?? o.fond) } }
-            }
-        } else if f?.panne == true {
+        if let f, !f.episodes.isEmpty { ListeEpisodes(o: o, f: f, saison: $saison) } else if f?.panne == true {
             Rien(icone: "wifi.exclamationmark", titre: "Les épisodes n’arrivent pas", detail: "Le serveur n’a pas répondu.", bouton: ("Réessayer", { Task { await charger() } }))
         }
+    }
+}
+
+/// Les épisodes d’une saison, et de quoi en changer.
+struct ListeEpisodes: View {
+    let o: Oeuvre, f: FicheComplete
+    @Binding var saison: Int?
+    /// Celui que l’on regarde, sous l’image du lecteur.
+    var enCours: String?
+    @Environment(Modele.self) private var modele
+
+    var body: some View {
+        let saisons = Array(Set(f.episodes.map(\.saison))).sorted(), s = saison ?? saisons.first ?? 1, inedits = modele.suivis.inedits(o.id)
+        VStack(alignment: .leading, spacing: 4) {
+            if saisons.count > 1 {
+                Menu {
+                    ForEach(saisons, id: \.self) { n in Button { saison = n } label: { if n == s { Label(nomSaison(n), systemImage: "checkmark") } else { Text(nomSaison(n)) } } }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(nomSaison(s)).font(.velvo(20, .gras)).tracking(-0.3)
+                        Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(Teinte.secondaire)
+                    }
+                    .foregroundStyle(.white).frame(minHeight: 44)
+                }
+                .padding(.horizontal, marge)
+            } else { Text("Épisodes").font(.velvo(20, .gras)).tracking(-0.3).padding(.horizontal, marge).frame(minHeight: 44) }
+            LazyVStack(spacing: 2) { ForEach(f.episodes.filter { $0.saison == s }) { e in LigneEpisode(o: o, e: e, tous: f.episodes, nouveau: inedits.contains(e.id), fond: f.fiche.fond ?? o.fond, enCours: e.id == enCours) } }
+        }
+        .task(id: saison) { if let saison { await modele.fiches.chargerSaison(o, saison) } }
     }
     private func nomSaison(_ n: Int) -> String { n == 0 ? "Hors saison" : "Saison \(n)" }
 }
@@ -259,6 +269,7 @@ private struct LigneEpisode: View {
     let o: Oeuvre, e: Episode, tous: [Episode]
     let nouveau: Bool
     let fond: String?
+    let enCours: Bool
     @Environment(Modele.self) private var modele
 
     var body: some View {
@@ -266,13 +277,13 @@ private struct LigneEpisode: View {
         let m = modele.media(serie: o, tous, saison: e.saison, numero: e.numero)
         HStack(spacing: 0) {
             Button { if let m { modele.lecture.lancer(m) } } label: {
-                HStack(alignment: .center, spacing: 14) {
-                    Fond(adresse: e.image ?? fond ?? o.affiche, taille: .vignette, cote: 220).background(Teinte.de(o.titre)).frame(width: 136, height: 77)
-                        .overlay { Image(systemName: "play.fill").font(.system(size: 14)).frame(width: 34, height: 34).background(.black.opacity(0.45), in: .circle) }
-                        .overlay(alignment: .bottom) { if let a, a.position > 0 { BarreAvancee(part: a.progression).padding(7) } }
-                        .clipShape(.rect(cornerRadius: 11))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(e.numero). \(e.titre ?? "Épisode \(e.numero)")").font(.velvo(17, .demi)).lineLimit(2).multilineTextAlignment(.leading)
+                HStack(alignment: .center, spacing: 12) {
+                    Fond(adresse: e.image ?? fond ?? o.affiche, taille: .vignette, cote: 200).background(Teinte.de(o.titre)).frame(width: 112, height: 63)
+                        .overlay { Image(systemName: enCours ? "waveform" : "play.fill").font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).background(.black.opacity(0.45), in: .circle) }
+                        .overlay(alignment: .bottom) { if let a, a.position > 0 { BarreAvancee(part: a.progression).padding(6) } }
+                        .clipShape(.rect(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(e.numero). \(e.titre ?? "Épisode \(e.numero)")").font(.velvo(16, .demi)).lineLimit(2).multilineTextAlignment(.leading)
                         HStack(spacing: 7) {
                             if a?.vu == true { Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).accessibilityLabel("Vu") }
                             if let a, a.position > 0, a.duree > 0 { Text(Temps.reste(a.position, a.duree)) } else if let d = e.duree { Text(Temps.duree(d)) }
@@ -284,10 +295,12 @@ private struct LigneEpisode: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(Appui())
+            .buttonStyle(Appui()).accessibilityAddTraits(enCours ? .isSelected : [])
             if let m { BoutonTelecharger(m: m, affiche: o.affiche, nomme: false) }
         }
-        .padding(.leading, marge).padding(.trailing, 8).padding(.vertical, 7)
+        .padding(.leading, 12).padding(.vertical, 5)
+        .background(enCours ? .white.opacity(0.12) : .clear, in: .rect(cornerRadius: 14, style: .continuous))
+        .padding(.leading, marge - 12).padding(.trailing, 8)
         .contextMenu {
             Button(a?.vu == true ? "Marquer comme non vu" : "Marquer comme vu", systemImage: a?.vu == true ? "eye.slash" : "eye") {
                 guard let m, let r = m.repere else { return }
