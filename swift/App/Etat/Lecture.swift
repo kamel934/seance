@@ -5,23 +5,23 @@ import VelvoCoeur
 /// Tout ce qui se regarde passe par ici : sur l’iPhone, ou sur la télé quand elle est reliée.
 @Observable final class Lecture {
     @ObservationIgnored private unowned let modele: Modele
-    @ObservationIgnored private(set) lazy var seance = Seance(.init(
+    @ObservationIgnored private(set) lazy var seance: Seance = Seance(.init(
         pilote: { [unowned self] in $0 == .apple ? apple : vlc },
         essais: { [unowned self] in essais($0) },
         sonder: { await Reseau().sonder($0.adresse, entetes: $0.entetes) },
         noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
         langues: { [unowned self] in modele.prefs.languesLecture },
         retenir: { [unowned self] in modele.prefs.languesLecture = $0 }))
-    @ObservationIgnored private(set) lazy var tele = Tele(.init(
+    @ObservationIgnored private(set) lazy var tele: Tele = Tele(.init(
         lien: lien,
         essais: { [unowned self] in essaisTele($0, modele.sources) },
         noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
         suivant: { [unowned self] in modele.mediaSuivant($0) },
         retrouver: { [unowned self] in await modele.media(cle: $0) }))
-    @ObservationIgnored private(set) lazy var apple = PiloteApple { [unowned self] in seance.signaler($0) }
-    @ObservationIgnored private(set) lazy var vlc = PiloteVLC { [unowned self] in seance.signaler($0) }
-    @ObservationIgnored private(set) lazy var lien = LienGoogle { [unowned self] in tele.signaler($0) }
-    @ObservationIgnored private(set) lazy var ecranVerrouille = EcranVerrouille(self)
+    @ObservationIgnored private(set) lazy var apple: PiloteApple = PiloteApple { [unowned self] in seance.signaler($0) }
+    @ObservationIgnored private(set) lazy var vlc: PiloteVLC = PiloteVLC { [unowned self] in seance.signaler($0) }
+    @ObservationIgnored private(set) lazy var lien: LienGoogle = LienGoogle { [unowned self] in tele.signaler($0) }
+    @ObservationIgnored private(set) lazy var ecranVerrouille: EcranVerrouille = EcranVerrouille(self)
 
     /// Le lecteur couvre l’écran.
     var pleinEcran = false
@@ -43,6 +43,7 @@ import VelvoCoeur
             return
         }
         ecranVerrouille.activer()
+        brancherPetite()
         if !m.memeLecture(seance.media) || seance.phase == .panne || seance.phase == .repos { seance.ouvrir(m) }
         pleinEcran = true
     }
@@ -53,6 +54,14 @@ import VelvoCoeur
         modele.prefs.derniereChaine = c.id
         modele.guide.demander(c)
         lancer(modele.media(c))
+    }
+
+    /// « Lecture » sur une affiche : le film, ou l’épisode où l’on en est.
+    func oeuvre(_ u: Une) async {
+        if u.genre == .films { return lancer(modele.media(film: u.oeuvre)) }
+        let l = await modele.fiches.charger(.series, u.oeuvre).episodes
+        guard let v = modele.prefs.avancements.aVoir(l, serie: u.oeuvre.id), let m = modele.media(serie: u.oeuvre, l, saison: v.episode.saison, numero: v.episode.numero) else { return }
+        lancer(m)
     }
 
     /// Ce que l’on voit, ou ce qui passe sur la télé.
@@ -75,30 +84,63 @@ import VelvoCoeur
 
     /// Referme le lecteur ; l’image peut continuer dans sa petite fenêtre.
     func fermer() {
+        quitterPleinEcran()
+        if !apple.enPetit, !vlc.enPetit { arreter() }
+    }
+    private func arreter() {
+        seance.fermer()
+        ecranVerrouille.eteindre()
+    }
+    private func quitterPleinEcran() {
+        DelegueAppli.tourner(paysage: false)
         pleinEcran = false
-        if !apple.enPetit, !vlc.enPetit {
-            seance.fermer()
-            ecranVerrouille.eteindre()
+    }
+
+    /// La petite fenêtre : on y revient d’un geste, et la fermer arrête la vidéo.
+    private func brancherPetite() {
+        let rouvrir = { [unowned self] in if seance.media != nil { pleinEcran = true } }
+        let ferme = { [unowned self] in if !pleinEcran { arreter() } }
+        (apple.rouvrir, apple.ferme, vlc.rouvrir, vlc.ferme) = (rouvrir, ferme, rouvrir, ferme)
+    }
+    var enPetit: Bool { apple.enPetit || vlc.enPetit }
+    func rapetisser() {
+        if seance.essai?.moteur == .vlc { vlc.rapetisser() } else { apple.rapetisser() }
+        // Le lecteur se referme une fois la petite fenêtre ouverte.
+        Task {
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if enPetit { return quitterPleinEcran() }
+            }
         }
     }
 
     // MARK: Télé
 
-    func versTele(_ a: Appareil) {
-        var m = seance.media
-        if seance.phase != .fin, m?.genre != .direct { m?.depart = seance.position }
+    /// Envoie sur cette télé ce que l’on regarde, ou ce titre.
+    func versTele(_ a: Appareil, _ voulu: Media? = nil) {
+        var m = seance.media ?? voulu
+        if seance.media != nil, m?.genre != .direct { m?.depart = seance.phase == .fin ? 0 : seance.position }
         seance.fermer()
         ecranVerrouille.eteindre()
-        pleinEcran = false
+        let couvert = pleinEcran
+        quitterPleinEcran()
         tele.connecter(a, m)
-        telecommande = true
+        // La télécommande s’ouvre une fois le lecteur refermé.
+        Task {
+            if couvert { try? await Task.sleep(for: .seconds(0.7)) }
+            telecommande = tele.connexion != .aucune
+        }
     }
 
     /// Rend l’image à l’iPhone, au même endroit.
     func quitterTele(continuer: Bool) {
         let m = tele.quitter()
         telecommande = false
-        if continuer, let m { lancer(m) }
+        guard continuer, let m else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(0.6))
+            lancer(m)
+        }
     }
 
     // MARK: Adresses

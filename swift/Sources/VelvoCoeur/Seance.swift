@@ -79,14 +79,14 @@ public struct Langues: Codable, Sendable, Equatable {
         public var pilote: (Moteur) -> any Pilote
         public var essais: (Media) -> [Essai]
         /// Ce que le serveur répond pour cette adresse ; 0 s’il se tait.
-        public var sonder: (Essai) async -> Int
+        public var sonder: @MainActor (Essai) async -> Int
         public var noter: (Media, Double, Double) -> Void
         public var langues: () -> Langues
         public var retenir: (Langues) -> Void
         public var maintenant: () -> Date
         public var dormir: (Double) async throws -> Void
 
-        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping @MainActor (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
             (self.pilote, self.essais, self.sonder, self.noter) = (pilote, essais, sonder, noter)
             (self.langues, self.retenir, self.maintenant, self.dormir) = (langues, retenir, maintenant, dormir)
         }

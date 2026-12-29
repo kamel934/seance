@@ -3,12 +3,15 @@ import SwiftUI
 import UIKit
 import VelvoCoeur
 
-/// Une image réduite à sa taille d’affichage et, pour un logo, le fond qui le met en valeur.
+/// Une image réduite à sa taille d’affichage, avec ce que ses couleurs permettent.
 nonisolated final class ImagePrete: Sendable {
     let image: UIImage
+    /// Pour un logo : le fond qui le met en valeur.
     let fond: Fond?
+    /// Pour une affiche : sa couleur, assez sombre pour porter du texte blanc.
+    let couleur: UIColor?
     struct Fond: Sendable { let haut: UIColor, bas: UIColor }
-    init(_ i: UIImage, _ f: Fond?) { (image, fond) = (i, f) }
+    init(_ i: UIImage, _ f: Fond?, _ c: UIColor?) { (image, fond, couleur) = (i, f, c) }
 }
 
 /// Télécharge, réduit et garde les images : en mémoire pour le défilement, sur l’iPhone pour les prochaines fois.
@@ -52,7 +55,8 @@ nonisolated final class Images: Sendable {
         }
         if Task.isCancelled { return nil }
         guard let cg = reduire(donnees, pixels) else { return nil }
-        let i = ImagePrete(UIImage(cgImage: cg), logo ? fond(cg) : nil)
+        let points = points(cg)
+        let i = ImagePrete(UIImage(cgImage: cg), logo ? fond(points) : nil, logo ? nil : teinte(points).map { UIColor(hue: $0.teinte, saturation: min(0.62, $0.saturation), brightness: 0.3, alpha: 1) })
         memoire.setObject(i, forKey: k, cost: cg.bytesPerRow * cg.height)
         return i
     }
@@ -65,45 +69,59 @@ nonisolated final class Images: Sendable {
         ] as CFDictionary)
     }
 
-    /// Le fond d’un logo, tiré de ses propres couleurs : sombre derrière un logo clair, clair derrière un logo noir, uni derrière un logo qui a déjà le sien.
-    private func fond(_ cg: CGImage) -> ImagePrete.Fond? {
-        let n = 24
+    private struct Point { var r = 0.0, g = 0.0, b = 0.0, a = 0.0 }
+    private static let cote = 24
+
+    /// L’image en tout petit, pour en lire les couleurs ; vide si c’est impossible.
+    private func points(_ cg: CGImage) -> [Point] {
+        let n = Self.cote
         var p = [UInt8](repeating: 0, count: n * n * 4)
         let ok = p.withUnsafeMutableBytes { m -> Bool in
             guard let c = CGContext(data: m.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
             c.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
             return true
         }
-        guard ok else { return nil }
-        struct Point { var r = 0.0, g = 0.0, b = 0.0, a = 0.0 }
-        func point(_ i: Int) -> Point {
+        if !ok { return [] }
+        return (0..<(n * n)).map { i in
             let a = Double(p[i * 4 + 3]) / 255
             return a < 0.02 ? Point() : Point(r: Double(p[i * 4]) / 255 / a, g: Double(p[i * 4 + 1]) / 255 / a, b: Double(p[i * 4 + 2]) / 255 / a, a: a)
         }
-        let coins = [0, n - 1, n * (n - 1), n * n - 1].map(point)
+    }
+
+    /// La teinte qui domine : les points les plus colorés comptent davantage, le blanc et le noir ne disent rien.
+    private func teinte(_ l: [Point]) -> (teinte: CGFloat, saturation: CGFloat)? {
+        var (r, g, b, poids) = (0.0, 0.0, 0.0, 0.0)
+        for q in l where q.a >= 0.3 {
+            let ecart = max(q.r, q.g, q.b) - min(q.r, q.g, q.b)
+            let w = q.a * (0.02 + ecart * ecart)
+            (r, g, b, poids) = (r + q.r * w, g + q.g * w, b + q.b * w, poids + w)
+        }
+        guard poids > 0 else { return nil }
+        var (h, s, e, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        UIColor(red: r / poids, green: g / poids, blue: b / poids, alpha: 1).getHue(&h, saturation: &s, brightness: &e, alpha: &a)
+        return (h, s)
+    }
+
+    /// Le fond d’un logo, tiré de ses propres couleurs : sombre derrière un logo clair, clair derrière un logo noir, uni derrière un logo qui a déjà le sien.
+    private func fond(_ l: [Point]) -> ImagePrete.Fond? {
+        let n = Self.cote
+        guard l.count == n * n else { return nil }
+        let coins = [l[0], l[n - 1], l[n * (n - 1)], l[n * n - 1]]
         if coins.allSatisfy({ $0.a > 0.95 }) {
             // Une image pleine : on prolonge la couleur de ses bords.
             func bord(_ x: (Point) -> Double) -> Double { coins.map(x).reduce(0, +) / 4 }
             let c = UIColor(red: bord { $0.r }, green: bord { $0.g }, blue: bord { $0.b }, alpha: 1)
             return .init(haut: c, bas: c)
         }
-        var (r, g, b, poids, clarte, plein) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        for i in 0..<(n * n) {
-            let q = point(i)
-            if q.a < 0.3 { continue }
-            let (haut, bas) = (max(q.r, q.g, q.b), min(q.r, q.g, q.b))
-            // Les points les plus colorés donnent la teinte ; le blanc et le noir ne disent rien.
-            let w = q.a * (0.02 + (haut - bas) * (haut - bas))
-            (r, g, b, poids) = (r + q.r * w, g + q.g * w, b + q.b * w, poids + w)
+        var (clarte, plein) = (0.0, 0.0)
+        for q in l where q.a >= 0.3 {
             clarte += (0.299 * q.r + 0.587 * q.g + 0.114 * q.b) * q.a
             plein += q.a
         }
-        guard plein > 0 else { return nil }
+        guard plein > 0, let t = teinte(l) else { return nil }
         if clarte / plein < 0.2 { return .init(haut: UIColor(white: 0.93, alpha: 1), bas: UIColor(white: 0.8, alpha: 1)) }
-        var (teinte, saturation, eclat, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-        UIColor(red: r / poids, green: g / poids, blue: b / poids, alpha: 1).getHue(&teinte, saturation: &saturation, brightness: &eclat, alpha: &a)
-        let vive = saturation > 0.18
-        return .init(haut: UIColor(hue: vive ? teinte : 0.62, saturation: vive ? min(0.72, saturation) : 0.12, brightness: vive ? 0.4 : 0.3, alpha: 1), bas: UIColor(hue: vive ? teinte : 0.62, saturation: vive ? min(0.8, saturation) : 0.16, brightness: 0.2, alpha: 1))
+        let vive = t.saturation > 0.18, h = vive ? t.teinte : 0.62
+        return .init(haut: UIColor(hue: h, saturation: vive ? min(0.72, t.saturation) : 0.12, brightness: vive ? 0.4 : 0.3, alpha: 1), bas: UIColor(hue: h, saturation: vive ? min(0.8, t.saturation) : 0.16, brightness: 0.2, alpha: 1))
     }
 }
 

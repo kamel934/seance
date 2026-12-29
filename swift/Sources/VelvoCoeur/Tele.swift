@@ -57,11 +57,11 @@ public enum SignalTele: Sendable {
         /// L’épisode d’après, prêt à être lancé.
         public var suivant: (Media) -> Media?
         /// La vidéo que la télé passe déjà, d’après sa clé.
-        public var retrouver: (String) async -> Media?
+        public var retrouver: @MainActor (String) async -> Media?
         public var maintenant: () -> Date
         public var dormir: (Double) async throws -> Void
 
-        public init(lien: any LienTele, essais: @escaping (Media) -> [EssaiTele], noter: @escaping (Media, Double, Double) -> Void, suivant: @escaping (Media) -> Media?, retrouver: @escaping (String) async -> Media?, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        public init(lien: any LienTele, essais: @escaping (Media) -> [EssaiTele], noter: @escaping (Media, Double, Double) -> Void, suivant: @escaping (Media) -> Media?, retrouver: @escaping @MainActor (String) async -> Media?, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
             (self.lien, self.essais, self.noter, self.suivant) = (lien, essais, noter, suivant)
             (self.retrouver, self.maintenant, self.dormir) = (retrouver, maintenant, dormir)
         }

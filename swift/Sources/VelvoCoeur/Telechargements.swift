@@ -90,10 +90,10 @@ public func candidats(_ genre: GenreVideo, _ versions: [Version], voulue: Versio
     public struct Dehors {
         public var magasin: any Magasin
         /// Adresses possibles pour ce titre, la meilleure d’abord.
-        public var candidats: (Telechargement) async -> [Candidat]
-        public var sonder: (Candidat) async -> Reponse
+        public var candidats: @MainActor (Telechargement) async -> [Candidat]
+        public var sonder: @MainActor (Candidat) async -> Reponse
         public var ecrire: ([Telechargement]) -> Void
-        public init(magasin: any Magasin, candidats: @escaping (Telechargement) async -> [Candidat], sonder: @escaping (Candidat) async -> Reponse, ecrire: @escaping ([Telechargement]) -> Void) {
+        public init(magasin: any Magasin, candidats: @escaping @MainActor (Telechargement) async -> [Candidat], sonder: @escaping @MainActor (Candidat) async -> Reponse, ecrire: @escaping ([Telechargement]) -> Void) {
             (self.magasin, self.candidats, self.sonder, self.ecrire) = (magasin, candidats, sonder, ecrire)
         }
     }
