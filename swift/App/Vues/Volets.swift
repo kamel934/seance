@@ -12,8 +12,8 @@ struct SousImage: View {
         let l = modele.lecture, m = l.seance.media ?? dernier
         VStack(alignment: .leading, spacing: 0) {
             if panneau == .reglages, m?.genre == .direct || m?.genre == .episode {
-                EnTeteVolet(titre: "Réglages de la vidéo") { withAnimation(.snappy) { panneau = nil } }
-                ScrollView { ReglagesVideo().padding(.horizontal, marge).padding(.bottom, 24) }
+                EnTeteVolet(titre: "Réglages de la vidéo", grand: true) { withAnimation(.snappy) { panneau = nil } }.padding(.top, 6)
+                ScrollView { ReglagesVideo().padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24) }
             } else if let m {
                 if let c = l.chaine(de: m) {
                     FicheChaine(c: c)
@@ -30,11 +30,12 @@ struct SousImage: View {
 private struct EnTeteVolet: View {
     let titre: String
     var nombre: Int?
+    var grand = false
     var fermer: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(titre).font(.velvo(19, .gras)).tracking(-0.3).lineLimit(1).accessibilityAddTraits(.isHeader)
+            Text(titre).font(.velvo(grand ? 22 : 19, .gras)).tracking(-0.3).lineLimit(1).accessibilityAddTraits(.isHeader)
             if let nombre { Text(Temps.nombre(nombre)).font(.velvo(15, .moyen)).foregroundStyle(Teinte.secondaire) }
             Spacer(minLength: 0)
             if let fermer { Button(action: fermer) { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Fermer le volet") }

@@ -156,7 +156,7 @@ nonisolated struct Vitrine: Sendable {
         let t = Task {
             defer { travaux[s.id] = nil }
             do {
-                let recu = try await chargerSource(s) { a in Task { @MainActor [weak self] in if self?.suivi[s.id]?.charge == true { self?.suivi[s.id]?.avancee = a } } }
+                let recu = try await chargerSource(s) { a in Task { @MainActor in if self.suivi[s.id]?.charge == true { self.suivi[s.id]?.avancee = a } } }
                 guard sources.contains(where: { $0.id == s.id }) else { return }
                 let c = completer(recu, avec: parSource[s.id])
                 parSource[s.id] = c

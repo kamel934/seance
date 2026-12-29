@@ -65,7 +65,7 @@ jobs:
           path: swift/essais.tgz
           compression-level: 0
           retention-days: 2
-  # Plusieurs iPhone simulés se partagent le parcours ; chacun se connecte d’abord. L’un d’eux est resté sous iOS 26, le plus ancien que l’appli accepte.
+  # Plusieurs iPhone simulés se partagent le parcours ; chacun se connecte d’abord. Deux d’entre eux sont restés sous iOS 26, le plus ancien que l’appli accepte.
   parcours:
     needs: appli
     runs-on: ${{ matrix.ios == '26' && 'macos-26' || 'xcode-27' }}
@@ -83,7 +83,8 @@ jobs:
           - { partie: vlc, essais: testVlcDirect testVlcFilm testVlcSecours }
           - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
           - { partie: portrait, essais: test2Connexion testPresentations, film: testDebout }
-          - { partie: sous-ios26, essais: test1MauvaisCodes test2Connexion test3Accueil test4Direct test5Lecteur testPresentations testDebout, ios: '26' }
+          - { partie: sous-ios26-direct, essais: test1MauvaisCodes test2Connexion test3Accueil test4Direct test5Lecteur, ios: '26' }
+          - { partie: sous-ios26-portrait, essais: test2Connexion testPresentations testDebout, ios: '26' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -95,14 +96,15 @@ jobs:
           D=$(( (20 - 10#$(date -u +%H) + 36) % 24 - 12 ))
           sudo ln -sf "/var/db/timezone/zoneinfo/$(printf 'Etc/GMT%+d' $((-D)))" /etc/localtime
           date
-          # Le service des simulateurs met parfois un moment à lister ses iPhone.
+          MODELE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
+          # Le service des simulateurs met parfois un moment à lister ses iPhone, et certains systèmes sont réservés à un autre modèle.
           for i in $(seq 12); do
-            SYSTEME=$(xcrun simctl list runtimes -j | jq -r --arg v "$IOS." '[.runtimes[] | select(.isAvailable and .platform == "iOS" and (.version | startswith($v)))] | sort_by(.version) | last | .identifier // empty')
+            SYSTEME=$(xcrun simctl list runtimes -j | jq -r --arg v "$IOS." --arg m "$MODELE" '[.runtimes[] | select(.isAvailable and .platform == "iOS" and (.version | startswith($v)) and any(.supportedDeviceTypes[]?; .identifier == $m))] | sort_by(.version) | last | .identifier // empty')
             [ -n "$SYSTEME" ] && break
             sleep 5
           done
           echo "$SYSTEME"
-          UDID=$(xcrun simctl create Velvo com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max "$SYSTEME")
+          UDID=$(xcrun simctl create Velvo "$MODELE" "$SYSTEME")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           # Un iPhone réglé en français, avec l’heure sur 24 heures.
           PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
@@ -184,7 +186,7 @@ jobs:
           if [ -n "$FILM" ]; then
             # Filmé du début à la fin : l’iPhone simulé commence parfois à filmer avec vingt secondes de retard.
             filmer || filmer || code=1
-            avconvert --source brut.mp4 --output "$RUNNER_TEMP/photos/$PARTIE.mp4" --preset Preset1920x1080 || cp brut.mp4 "$RUNNER_TEMP/photos/$PARTIE.mp4"
+            avconvert --source brut.mp4 --output "$RUNNER_TEMP/photos/$PARTIE.mp4" --preset "$([ "$PARTIE" = demo ] && echo Preset1920x1080 || echo Preset1280x720)" || cp brut.mp4 "$RUNNER_TEMP/photos/$PARTIE.mp4"
           fi
           grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" "$J" | sort -u | head -80
           find ~/Library/Logs/DiagnosticReports -name 'Velvo*' -exec cp {} "$RUNNER_TEMP/photos/" \;

@@ -738,7 +738,14 @@ import XCTest
             toucher(a.buttons[debout ? "Passer en portrait" : "Plein écran"].firstMatch, debout ? "passer en portrait" : "plein écran", ligne: ligne)
             sens(!debout, "le bouton", ligne: ligne)
         }
+        // On tient l’iPhone debout, et les vidéos s’ouvrent couchées : un essai interrompu a pu laisser les deux autrement.
+        XCUIDevice.shared.orientation = .portrait
         ouvrir()
+        onglet("Accueil")
+        toucher(a.buttons["Réglages"].firstMatch, "réglages", 20)
+        toucher(commence("Ouvrir les vidéos"), "le réglage du sens")
+        toucher(a.buttons["En paysage"].firstMatch, "en paysage")
+        attendre(1)
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
@@ -780,7 +787,8 @@ import XCTest
         onglet("Recherche")
         guard toucher(a.searchFields.firstMatch, "champ de recherche", 20) else { return }
         a.searchFields.firstMatch.typeText("dernier mer\n")
-        guard toucher(bouton("Le Dernier Méridien"), "Le Dernier Méridien") else { return }
+        // Le film, et non le programme du même nom à la télé.
+        guard toucher(bouton("Le Dernier Méridien, 2026"), "Le Dernier Méridien") else { return }
         attendre(2)
         let deja = a.buttons["Reprendre"].firstMatch
         toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
