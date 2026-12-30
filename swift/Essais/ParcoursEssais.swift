@@ -1319,7 +1319,8 @@ import XCTest
     /// Un interrupteur des réglages.
     private func reglage(_ nom: String, _ oui: Bool, ligne: UInt = #line) {
         onglet("Accueil")
-        toucher(a.buttons["Réglages"].firstMatch, "réglages", 20, ligne: ligne)
+        // La page est peut-être encore ouverte.
+        if !a.navigationBars["Réglages"].firstMatch.exists { toucher(a.buttons["Réglages"].firstMatch, "réglages", 20, ligne: ligne) }
         let s = a.switches[nom].firstMatch
         descendre(vers: s)
         guard present(s, "le réglage « \(nom) »", ligne: ligne) else { return }
