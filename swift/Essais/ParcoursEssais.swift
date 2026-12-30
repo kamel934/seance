@@ -255,9 +255,13 @@ import XCTest
     /// Attend la première image et dit au bout de combien de temps elle est venue. Les machines d’essai se figent parfois plus de vingt secondes, serveur compris : l’appli n’a pas à en répondre.
     private func depart(_ quoi: String, _ delai: Double = 90, ligne: UInt = #line) {
         let debut = Date()
-        // Le lecteur s’ouvre couché : avant cela, c’est encore la page que l’on voit.
+        // Le lecteur s’ouvre couché : avant cela, et tant que l’écran tourne, c’est encore la page que l’on voit. Une image compte si elle est toujours là une seconde après.
+        let lance = { self.a.frame.width > self.a.frame.height && self.image }
         // Une photo toutes les deux secondes : davantage chargerait encore la machine.
-        while !(a.frame.width > a.frame.height && image), Date().timeIntervalSince(debut) < delai { attendre(2) }
+        while Date().timeIntervalSince(debut) < delai {
+            if lance() { attendre(1); if lance() { break } }
+            attendre(2)
+        }
         XCTAssertTrue(image, "\(quoi) ne part pas", line: ligne)
         print("MESURE \(quoi) : image au bout de \(Int(Date().timeIntervalSince(debut))) s")
     }
