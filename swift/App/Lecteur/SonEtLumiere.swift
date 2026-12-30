@@ -91,7 +91,14 @@ private final class Volume {
         if let v = curseur?.value, v > 0 { return Double(v) }
         return Double(AVAudioSession.sharedInstance().outputVolume)
     }
-    func mettre(_ v: Double) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.curseur?.value = Float(v) } }
+    /// Le changer ne suffit pas toujours : on lui dit aussi qu’il a bougé, comme sous un doigt.
+    func mettre(_ v: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in
+            guard let c = self?.curseur else { return }
+            c.setValue(Float(v), animated: false)
+            c.sendActions(for: .valueChanged)
+        }
+    }
     /// Retiré trop tôt, le dernier réglage ferait apparaître la jauge d’iOS.
     func ranger() {
         guard posee else { return }
