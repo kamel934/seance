@@ -9,13 +9,13 @@ import XCTest
 
     // MARK: Outils
 
-    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone. `couche` : les vidéos s’ouvrent couchées ; sinon, comme on tient l’iPhone. `lente` : le lecteur met quatre secondes à monter, et l’image arrive avant la fin.
-    private func ouvrir(remise: Bool = false, verrou: Bool = false, couche: Bool = true, patience: Int = 600, lente: Bool = false, traduction: String? = nil) {
+    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone. `couche` : les vidéos s’ouvrent couchées, ou comme on tient l’iPhone ; absent, comme le veulent les réglages. `lente` : le lecteur met quatre secondes à monter, et l’image arrive avant la fin.
+    private func ouvrir(remise: Bool = false, verrou: Bool = false, couche: Bool? = true, patience: Int = 600, lente: Bool = false, traduction: String? = nil) {
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
         a.launchEnvironment["VELVO_PATIENCE"] = "\(patience)"
-        if couche { a.launchEnvironment["VELVO_PAYSAGE"] = "1" }
+        if let couche { a.launchEnvironment["VELVO_PAYSAGE"] = couche ? "1" : "0" }
         if lente { a.launchEnvironment["VELVO_MONTEE"] = "4" }
         if let traduction { a.launchEnvironment["VELVO_TRADUCTION"] = traduction }
         a.launchEnvironment["VELVO_ARRIVE"] = Self.arrivee
@@ -1065,7 +1065,7 @@ import XCTest
         return nil
     }
 
-    /// On monte ou on descend sur l’image : à droite le son, à gauche la luminosité. Le geste ne fait rien d’autre.
+    /// Couché, on monte ou on descend sur l’image : à droite le son, à gauche la luminosité. Le geste ne fait rien d’autre.
     func testDoigt() {
         XCUIDevice.shared.orientation = .portrait
         ouvrir(couche: false)
@@ -1082,13 +1082,12 @@ import XCTest
             XCTAssertFalse(a.buttons["Fermer"].firstMatch.exists, "\(quoi) : les commandes se sont montrées", line: ligne)
             XCTAssertTrue(bouge(libre), "\(quoi) : l’image est figée", line: ligne)
         }
-        XCTAssertGreaterThan(regler(0.85, de: 0.3, a: 0.03, "180-son-debout") ?? 0, 0.97, "le son ne monte pas")
-        rienDAutre("le son, debout")
-        XCTAssertLessThan(regler(0.15, de: 0.1, a: 0.5, "181-lumiere-debout") ?? 1, 0.03, "la luminosité ne baisse pas")
-        rienDAutre("la luminosité, debout")
-        sens(false, "après le geste")
-        // Remise en haut, elle ne gêne plus les photos. Vers le haut, nul besoin de rester appuyé.
-        XCTAssertGreaterThan(regler(0.15, de: 0.3, a: 0.03, vif: true, "181-lumiere-debout-haut") ?? 0, 0.97, "la luminosité ne monte pas")
+        // Debout, le doigt ne règle rien, même en restant appuyé.
+        XCTAssertNil(regler(0.85, de: 0.3, a: 0.03, "180-son-debout"), "le son se règle debout")
+        rienDAutre("à droite, debout")
+        XCTAssertNil(regler(0.15, de: 0.3, a: 0.03, vif: true, "181-lumiere-debout"), "la luminosité se règle debout")
+        rienDAutre("à gauche, debout")
+        sens(false, "après les gestes")
         tourner(debout: false)
         sansCommandes()
         XCTAssertLessThan(regler(0.85, de: 0.15, a: 0.95, "182-son-couche") ?? 1, 0.03, "le son ne baisse pas")
@@ -1133,6 +1132,28 @@ import XCTest
         while a.buttons["Fermer"].firstMatch.exists, Date() < limite { attendre(1) }
         XCTAssertFalse(a.buttons["Fermer"].firstMatch.exists, "les commandes ne s’effacent plus")
         fermerLecteur()
+    }
+
+    /// Sans rien régler, une vidéo s’ouvre couchée. L’option coupée, elle s’ouvre comme on tient l’iPhone.
+    func testPaysage() {
+        let option = "Toujours ouvrir en paysage"
+        XCUIDevice.shared.orientation = .portrait
+        ouvrir(couche: nil)
+        func chaine(couchee: Bool, _ quoi: String, ligne: UInt = #line) {
+            onglet("Direct")
+            if !bouton("1, UNE").exists { toucher(bouton("Generales"), "catégorie", 20, ligne: ligne) }
+            attendre(2)
+            toucher(bouton("1, UNE"), "chaîne", ligne: ligne)
+            sens(couchee, quoi, ligne: ligne)
+            photo(couchee ? "186-paysage-au-depart" : "187-paysage-coupe", apres: 3)
+            fermerLecteur(ligne: ligne)
+        }
+        chaine(couchee: true, "au départ")
+        // Au second essai, elle est peut-être restée coupée : elle est remise à la fin.
+        reglage(option, false)
+        photo("188-reglage-paysage", apres: 0.5)
+        chaine(couchee: false, "l’option coupée")
+        reglage(option, true)
     }
 
     // MARK: Rangée en bas

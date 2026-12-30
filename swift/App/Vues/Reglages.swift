@@ -64,8 +64,9 @@ struct Reglages: View {
             // Celle qui continue en bas de l’écran les prend aussitôt.
             .onChange(of: prefs.langues) { modele.lecture.seance.revoirLangues() }
             Section {
+                Toggle("Toujours ouvrir en paysage", isOn: $prefs.enPaysage).tint(.green)
                 Toggle("Lecture en arrière-plan", isOn: $prefs.arrierePlan).tint(.green)
-            } header: { Text("Lecture") } footer: { Text("Le son continue quand tu quittes Velvo ou que l’écran est éteint.") }
+            } header: { Text("Lecture") } footer: { Text("Sans l’ouverture en paysage, une vidéo s’ouvre comme tu tiens l’iPhone. En arrière-plan, le son continue quand tu quittes Velvo ou que l’écran est éteint.") }
             .listRowBackground(fond)
             Section {
                 if let g = modele.genresAChoisir.first {

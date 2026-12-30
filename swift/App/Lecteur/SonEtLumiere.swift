@@ -25,8 +25,8 @@ import SwiftUI
     /// Ce que le doigt parcourt avant que l’on sache où il va.
     private static let seuil: CGFloat = 12
 
-    /// Où en est le doigt depuis qu’il s’est posé, et ce qu’il réglerait. `descendre` : vers le bas aussi, il règle sans que l’on ait d’abord à rester appuyé. `prendre` dit s’il a le droit de régler.
-    func suivre(_ d: CGSize, _ g: Genre, course c: CGFloat, descendre: Bool, _ prendre: @escaping () -> Bool) {
+    /// Où en est le doigt depuis qu’il s’est posé, et ce qu’il réglerait. `prendre` dit s’il a le droit de régler.
+    func suivre(_ d: CGSize, _ g: Genre, course c: CGFloat, _ prendre: @escaping () -> Bool) {
         defer { hauteur = -d.height }
         if genre != nil { return changer(par: -d.height - hauteur) }
         if juge { return }
@@ -48,7 +48,7 @@ import SwiftUI
         if loin <= Self.seuil { return }
         attente?.cancel()
         juge = true
-        guard abs(d.height) > abs(d.width), descendre || d.height < 0, prendre() else { return }
+        guard abs(d.height) > abs(d.width), prendre() else { return }
         commencer(g)
         changer(par: d.height < 0 ? max(0, -d.height - Self.seuil) : min(0, Self.seuil - d.height))
     }

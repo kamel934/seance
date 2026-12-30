@@ -276,19 +276,17 @@ struct Lecteur: View {
         .sensoryFeedback(.selection, trigger: l.seance.enDirect ? l.seance.media?.cle : nil)
     }
 
-    /// Monter ou descendre : à droite le son, à gauche la luminosité. Debout, descendre range l’image : il faut alors rester d’abord appuyé.
+    /// Couché, monter ou descendre : à droite le son, à gauche la luminosité. Debout, le doigt ne fait que ranger l’image.
     private func regler(_ taille: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($appuye) { _, a, _ in a = true }
             .onChanged { v in
-                let couche = modele.lecture.couche
                 // Partis d’un bord, ces gestes sont à iOS : quitter l’appli, ouvrir ses réglages.
-                if couche, v.startLocation.y < 24 || v.startLocation.y > taille.height - 30 { return }
-                // Debout, l’image est tout en haut : le doigt a moins de place pour monter.
-                niveaux.suivre(v.translation, v.startLocation.x < taille.width / 2 ? .lumiere : .son, course: max(170, taille.height * 0.6), descendre: couche) {
+                guard modele.lecture.couche, v.startLocation.y >= 24, v.startLocation.y <= taille.height - 30 else { return }
+                niveaux.suivre(v.translation, v.startLocation.x < taille.width / 2 ? .lumiere : .son, course: max(170, taille.height * 0.6)) {
                     let l = modele.lecture
                     // Levé puis aussitôt reposé, pour monter encore : c’est le même geste qui continue.
-                    guard l.pleinEcran, !l.sEnVa, !l.tiree || relache != nil, glisse == nil, !voletOuvert else { return false }
+                    guard l.pleinEcran, l.couche, !l.sEnVa, !l.tiree || relache != nil, glisse == nil, !voletOuvert else { return false }
                     relache?.cancel()
                     (l.tiree, relache) = (true, nil)
                     return true
