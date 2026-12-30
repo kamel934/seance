@@ -1034,7 +1034,7 @@ import XCTest
     /// Monte ou descend, en restant d’abord appuyé ou d’un geste vif. Rend ce que montrait la jauge à la fin.
     private func regler(_ x: Double, de: Double, a vers: Double, vif: Bool = false, _ nom: String) -> Double? {
         let r = Rafale()
-        point(x, de).press(forDuration: vif ? 0.02 : 1.8, thenDragTo: point(x, vers), withVelocity: vif ? 700 : 170, thenHoldForDuration: 1.6)
+        point(x, de).press(forDuration: vif ? 0.02 : 1.8, thenDragTo: point(x, vers), withVelocity: vif ? 700 : 170, thenHoldForDuration: 4)
         let l = r.finir(), couche = couchee
         for (i, p) in l.enumerated() { Self.ranger(p, "\(nom)-\(i + 1)") }
         let n = l.map { niveau($0, couche: couche) }
