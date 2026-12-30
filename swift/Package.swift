@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [.library(name: "VelvoCoeur", targets: ["VelvoCoeur"])],
     targets: [
-        .target(name: "VelvoCoeur"),
+        // Comme pour l’appli, voir `project.yml`.
+        .target(name: "VelvoCoeur", swiftSettings: [.unsafeFlags(["-Xfrontend", "-disable-dynamic-actor-isolation"])]),
         .testTarget(name: "VelvoCoeurTests", dependencies: ["VelvoCoeur"], resources: [.copy("References")]),
     ]
 )
