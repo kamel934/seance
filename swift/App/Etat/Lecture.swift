@@ -28,7 +28,7 @@ import VelvoCoeur
     private(set) var sEnVa = false
     /// Couché sur tout l’écran ; sinon debout, avec la suite sous l’image.
     private(set) var couche = true
-    /// Debout, il monte du bas de l’écran, et l’image attend qu’il soit en place : une vidéo qui démarre avant s’y figerait pour de bon. Au retour de la petite fenêtre, il se montre sans bouger, pour qu’elle trouve sa place.
+    /// Debout, il monte du bas de l’écran, et l’image attend qu’il soit en place : une vidéo qui démarre avant y reste parfois figée. Au retour de la petite fenêtre, il se montre sans bouger, pour qu’elle trouve sa place.
     enum Arrivee { case finie, monte, surPlace }
     private(set) var arrivee = Arrivee.finie
     @ObservationIgnored private var arrivees = 0
@@ -176,8 +176,8 @@ import VelvoCoeur
             arrivees += 1
         }
         let n = arrivees
-        // Couché, l’écran tourne aussitôt : le noir le précède de peu.
-        withAnimation(reduit ? Self.mouvement : couche || arrivee == .surPlace ? .easeOut(duration: 0.15) : .smooth(duration: Self.montee)) { (sEnVa, pleinEcran, reduit, enBas) = (false, true, false, false) } completion: { [unowned self] in
+        // Couché, l’écran tourne aussitôt : le noir le précède de peu. L’animation n’est finie (`removed`) qu’une fois le lecteur vraiment immobile, un peu après le temps annoncé.
+        withAnimation(reduit ? Self.mouvement : couche || arrivee == .surPlace ? .easeOut(duration: 0.15) : .smooth(duration: Self.montee), completionCriteria: .removed) { (sEnVa, pleinEcran, reduit, enBas) = (false, true, false, false) } completion: { [unowned self] in
             // Refermé puis rouvert aussitôt, c’est la seconde arrivée qui compte. Une autre vidéo choisie pendant qu’il monte n’en est pas une.
             if arrive, n == arrivees { arrivee = .finie }
         }

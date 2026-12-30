@@ -111,6 +111,8 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     private var veut = false
     /// Battements de son passés sans image ; `nil` : elle est venue, ou on ne l’attend plus.
     private var noir: Int?
+    private var figee = ImageFigee()
+    private var battements = 0
     private var petite: AVPictureInPictureController?
     private var pauseLongue: Task<Void, Never>?
     private var teleFinie: Task<Void, Never>?
@@ -156,7 +158,7 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
                     let images = i.tracks.first { $0.assetTrack?.mediaType == .video }?.currentVideoFrameRate ?? -1
                     // Reste la même tant que rien, au-dessus de l’image, n’a arrêté le temps.
                     let decalage = calque.convertTime(CACurrentMediaTime(), from: nil) - CACurrentMediaTime()
-                    let ligne = String(format: "%@ etat=%d taux=%.2f position=%.1f charge=%.1f images=%.0f montre=%d decalage=%.1f taille=%.0fx%.0f\n", Date.now.formatted(.iso8601.time(includingFractionalSeconds: false)), lecteur.timeControlStatus.rawValue, lecteur.rate, i.currentTime().seconds, charge, images, calque.isReadyForDisplay ? 1 : 0, decalage, calque.bounds.width, calque.bounds.height)
+                    let ligne = String(format: "%@ etat=%d taux=%.2f position=%.1f charge=%.1f images=%.0f montre=%d decalage=%.1f taille=%.0fx%.0f secours=%d\n", Date.now.formatted(.iso8601.time(includingFractionalSeconds: false)), lecteur.timeControlStatus.rawValue, lecteur.rate, i.currentTime().seconds, charge, images, calque.isReadyForDisplay ? 1 : 0, decalage, calque.bounds.width, calque.bounds.height, figee.secours)
                     _ = try? h.seekToEnd()
                     try? h.write(contentsOf: Data(ligne.utf8))
                 }
@@ -176,7 +178,7 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         vider(garderPetite: true)
         guard let u = URL(string: e.adresse) else { return signaler(.erreur) }
         self.depart = depart
-        (veut, noir) = (true, 0)
+        (veut, noir, figee) = (true, 0, ImageFigee())
         let i = AVPlayerItem(asset: AVURLAsset(url: u, options: e.entetes.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": e.entetes]))
         i.audioTimePitchAlgorithm = .timeDomain
         if let maximum { i.preferredMaximumResolution = maximum }
@@ -314,6 +316,9 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         let d = i.duration.seconds
         signaler(.temps(position: t, charge: charge, duree: d.isFinite ? d : 0))
         guetterImage(i)
+        battements += 1
+        // Un coup d’œil par seconde suffit.
+        if noir == nil, battements % 4 == 0 { guetterMouvement(i, t) }
     }
 
     /// H.265 en morceaux TS, MPEG-2 : l’iPhone en joue le son et laisse l’écran noir, sans un mot.
@@ -328,6 +333,20 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         if n >= (annoncee ? 24 : 8) {
             noir = nil
             signaler(.sansImage)
+        }
+    }
+
+    /// Le son continue parfois sur une image qui ne bouge plus.
+    private func guetterMouvement(_ i: AVPlayerItem, _ t: Double) {
+        // Ailleurs que dans le lecteur, l’absence d’images ne prouve rien.
+        let ici = calque.superlayer != nil && calque.player != nil && !enPetit && !lecteur.isExternalPlaybackActive && UIApplication.shared.applicationState == .active
+        guard ici, lecteur.timeControlStatus == .playing, let p = i.tracks.first(where: { $0.assetTrack?.mediaType == .video }) else { return figee.oublier() }
+        switch figee.regarder(position: t, images: Double(p.currentVideoFrameRate), le: .now) {
+        case .rattacher:
+            calque.player = nil
+            calque.player = lecteur
+        case .repartir: aller(t)
+        case nil: break
         }
     }
 

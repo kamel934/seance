@@ -198,6 +198,8 @@ jobs:
           grep -E "Test Case.*(passed|failed)|error:|introuvable|Fatal|crash" "$J" | sort -u | head -80
           # Une machine figée ne répond pas plus lentement : elle ne pose même plus la question. Le silence normal est de deux ou trois secondes.
           awk '{ split($1, m, ":"); t = m[1] * 3600 + m[2] * 60 + m[3] } NR > 1 && t - a > s { s = t - a; d = q } $2 > p { p = $2; h = $1 } { a = t; q = $1 } END { printf "SONDE : %d questions, la plus lente a attendu %.1f s, à %s UTC ; plus long silence %d s, après %s\n", NR, p, h, s, d }' "$RUNNER_TEMP/photos/sonde.log"
+          # Une image figée que l’appli a relancée d’elle-même ne fait échouer aucun essai : le journal du lecteur, lui, en garde la trace.
+          [ -f "$RUNNER_TEMP/photos/lecteur.log" ] && awk '{ split($NF, s, "="); if (s[2] > a) n++; a = s[2] } END { print "MESURE images figées puis relancées : " n + 0 }' "$RUNNER_TEMP/photos/lecteur.log"
           find ~/Library/Logs/DiagnosticReports -name 'Velvo*' -exec cp {} "$RUNNER_TEMP/photos/" \;
           # Un plantage de l’appli compte toujours, même quand le second essai passe.
           if ls "$RUNNER_TEMP"/photos/Velvo-*.ips > /dev/null 2>&1; then echo "error: l’appli a planté"; code=1; fi
