@@ -85,30 +85,35 @@ struct Lecteur: View {
         // Elle descend avec le doigt, et ne rapetisse vraiment qu’en arrivant.
         let fin: CGFloat = p * p, echelle: CGFloat = 1 - (1 - Barre.image / max(1, taille.width)) * fin
         let haut: CGFloat = (taille.width * 9 / 16).rounded(), course: CGFloat = max(1, taille.height - Barre.dessous - Barre.hauteur)
-        let y: CGFloat = course * p + chute
         // Ce qui est écrit sous l’image disparaît d’abord, puis la page revient : leurs mots ne se mêlent pas. À l’arrivée, la barre se montre et l’image en prend les coins.
         let arrivee: CGFloat = max(0, p * 4 - 3), noir = Double(1 - fin), suite = Double(max(0, 1 - p * 3))
         return ZStack(alignment: .topLeading) {
             // Plus grand que l’écran : pendant qu’il monte ou descend, iOS ne sait plus quelles marges lui faire couvrir.
             Color.black.padding(-200).opacity(noir).allowsHitTesting(!petit)
-            if debout, p < 1 {
-                SousImage(panneau: $panneau).padding(.top, haut)
-                    .offset(y: course * p).opacity(suite).allowsHitTesting(p == 0)
-                    .transition(AnyTransition.offset(y: course).combined(with: Self.suiteApres))
+            // D’un seul bloc : même lancées d’un coup sec, l’image, sa suite et sa barre ne se séparent pas.
+            ZStack(alignment: .topLeading) {
+                if debout, p < 1 { SousImage(panneau: $panneau).padding(.top, haut).opacity(suite).allowsHitTesting(p == 0).transition(Self.suiteApres) }
+                if debout, p > 0 { barre(taille.width, course, petit, vue: Double(max(0.02, arrivee))) }
+                ecran(debout, p, arrondi: Barre.rayon / echelle * arrivee)
+                    .frame(width: debout ? taille.width : nil, height: debout ? haut : nil)
+                    .scaleEffect(echelle, anchor: .topLeading).offset(x: Barre.bord * fin)
+                    .allowsHitTesting(!petit).simultaneousGesture(tirer(course), isEnabled: debout && !petit)
             }
-            if debout, p > 0 {
-                BarreReduite(enchaine: !sansSuite)
-                    .frame(width: max(0, taille.width - 2 * Barre.bord), height: Barre.hauteur)
-                    .offset(x: Barre.bord, y: y).opacity(Double(max(0.02, arrivee)))
-                    .allowsHitTesting(petit).simultaneousGesture(lever(course))
-            }
-            ecran(debout, p, arrondi: Barre.rayon / echelle * arrivee)
-                .frame(width: debout ? taille.width : nil, height: debout ? haut : nil)
-                .scaleEffect(echelle, anchor: .topLeading).offset(x: Barre.bord * fin, y: y)
-                .allowsHitTesting(!petit).simultaneousGesture(tirer(course), isEnabled: debout && !petit)
+            .offset(y: course * p + chute)
         }
     }
 
+    /// Sous le doigt, elle se montre à mesure que l’image arrive. Lâchée, elle attend que l’image soit presque en place ; et elle s’efface dès que l’image repart.
+    private func barre(_ largeur: CGFloat, _ course: CGFloat, _ petit: Bool, vue: Double) -> some View {
+        BarreReduite(enchaine: !sansSuite)
+            .frame(width: max(0, largeur - 2 * Barre.bord), height: Barre.hauteur)
+            .allowsHitTesting(petit).simultaneousGesture(lever(course))
+            .animation(chemin == nil ? Self.enDernier : nil) { $0.opacity(vue) }
+            .offset(x: Barre.bord)
+            .transition(Self.barreApres)
+    }
+    private static let enDernier = Animation.easeOut(duration: 0.16).delay(0.18)
+    private static let barreApres = AnyTransition.asymmetric(insertion: AnyTransition.opacity.animation(enDernier), removal: AnyTransition.opacity.animation(.easeOut(duration: 0.1)))
     /// Quand l’image remonte, la suite attend que le noir ait couvert la page.
     private static let suiteApres = AnyTransition.asymmetric(insertion: AnyTransition.opacity.animation(.easeOut(duration: 0.22).delay(0.14)), removal: AnyTransition.opacity.animation(.easeOut(duration: 0.1)))
 
