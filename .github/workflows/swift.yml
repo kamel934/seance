@@ -13,6 +13,23 @@ concurrency:
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 jobs:
+  # « [essais: doigt boutons] » dans le message ne lance que ces parties, celles que le changement touche. Sans cela, elles passent toutes, en une heure.
+  choix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parties: ${{ steps.choisir.outputs.parties }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: choisir
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          VOULUES=$(printf '%s' "$MESSAGE" | sed -nE 's/.*\[essais: ([a-z0-9 -]+)\].*/\1/p' | head -1)
+          PARTIES=$(jq -c --arg v "$VOULUES" '($v | split(" ") | map(select(. != ""))) as $l | if ($l | length) == 0 then . else map(select(.partie | IN($l[]))) end' .github/essais.json)
+          echo "$PARTIES" | jq -r '.[].partie'
+          [ "$PARTIES" != "[]" ] || { echo "error: aucune partie de ce nom"; exit 1; }
+          echo "parties=$PARTIES" >> "$GITHUB_OUTPUT"
   coeur:
     runs-on: xcode-27
     timeout-minutes: 15
@@ -67,7 +84,7 @@ jobs:
           retention-days: 2
   # Plusieurs iPhone simulés se partagent le parcours ; chacun se connecte d’abord. Certains sont restés sous iOS 26, le plus ancien que l’appli accepte. Cinq machines à la fois : les parties les plus longues passent d’abord.
   parcours:
-    needs: appli
+    needs: [appli, choix]
     runs-on: ${{ matrix.ios == '26' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 60
     env:
@@ -76,20 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { partie: sous-ios26-portrait, essais: test2Connexion testPresentations testDebout, ios: '26' }
-          - { partie: rangee, essais: test2Connexion testArrierePlan testReduireFilms, film: testReduire }
-          - { partie: sous-ios26-rangee, essais: test2Connexion testReduireFilms testArrierePlan, film: testReduire, ios: '26' }
-          - { partie: portrait, essais: test2Connexion testPresentations, film: testDebout }
-          - { partie: sous-ios26-boutons, essais: test2Connexion testPaysage testBoutons testDoigt testTraduction, ios: '26' }
-          - { partie: doigt, essais: test2Connexion, film: testDoigt }
-          - { partie: sous-ios26-direct, essais: test1MauvaisCodes test2Connexion test3Accueil test4Direct test5Lecteur testServeurLent, ios: '26' }
-          - { partie: direct, essais: test2Connexion test4Direct test5Lecteur }
-          - { partie: films, essais: test2Connexion test6Films test7Film testSerie testGroupes testTraduction }
-          - { partie: boutons, essais: test2Connexion testBoutons testPaysage }
-          - { partie: vlc, essais: testVlcDirect testVlcFilm testVlcSecours }
-          - { partie: demo, essais: test0M3u test2Connexion, film: test9Demo }
-          - { partie: accueil, essais: test1MauvaisCodes test2Connexion test3Accueil test8Pages testRevoir }
+        include: ${{ fromJSON(needs.choix.outputs.parties) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

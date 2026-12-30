@@ -1,0 +1,16 @@
+[
+  {"partie": "sous-ios26-portrait", "essais": "test2Connexion testPresentations testDebout", "ios": "26"},
+  {"partie": "rangee", "essais": "test2Connexion testArrierePlan testReduireFilms", "film": "testReduire"},
+  {"partie": "sous-ios26-rangee", "essais": "test2Connexion testReduireFilms testArrierePlan", "film": "testReduire", "ios": "26"},
+  {"partie": "portrait", "essais": "test2Connexion testPresentations", "film": "testDebout"},
+  {"partie": "sous-ios26-boutons", "essais": "test2Connexion testBoutons testTraduction", "ios": "26"},
+  {"partie": "doigt", "essais": "test2Connexion testPaysage", "film": "testDoigt"},
+  {"partie": "sous-ios26-doigt", "essais": "test2Connexion testPaysage testDoigt", "ios": "26"},
+  {"partie": "sous-ios26-direct", "essais": "test1MauvaisCodes test2Connexion test3Accueil test4Direct test5Lecteur testServeurLent", "ios": "26"},
+  {"partie": "direct", "essais": "test2Connexion test4Direct test5Lecteur"},
+  {"partie": "films", "essais": "test2Connexion test6Films test7Film testSerie testGroupes testTraduction"},
+  {"partie": "boutons", "essais": "test2Connexion testBoutons"},
+  {"partie": "vlc", "essais": "testVlcDirect testVlcFilm testVlcSecours"},
+  {"partie": "demo", "essais": "test0M3u test2Connexion", "film": "test9Demo"},
+  {"partie": "accueil", "essais": "test1MauvaisCodes test2Connexion test3Accueil test8Pages testRevoir"}
+]
