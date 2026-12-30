@@ -5,10 +5,10 @@ public struct ImageFigee: Sendable {
     /// Rattacher l’image à l’écran ne se voit pas. Si cela ne suffit pas, repartir du même endroit débloque le lecteur.
     public enum Remede: Sendable { case rattacher, repartir }
 
-    /// Plus long qu’un à-coup, en secondes.
-    private static let attente = 3.0
+    /// Plus long qu’un à-coup, en secondes ; et assez de film passé pour que ce ne soit pas une lecture restée sur place, qui repart à peine.
+    private static let attente = 3.0, film = 2.5
     private var position = -Double.infinity
-    private var depuis: Date?
+    private var depuis: (le: Date, position: Double)?
     /// Il a déjà compté des images de cette vidéo : un zéro veut alors dire quelque chose.
     private var compte = false
     /// Les bonnes secondes à la suite.
@@ -33,9 +33,9 @@ public struct ImageFigee: Sendable {
             depuis = nil
             return nil
         }
-        let debut = depuis ?? t
+        let debut = depuis ?? (t, p)
         depuis = debut
-        guard t.timeIntervalSince(debut) >= Self.attente, secours < (compte ? 3 : 1) else { return nil }
+        guard t.timeIntervalSince(debut.le) >= Self.attente, p - debut.position >= Self.film, secours < (compte ? 3 : 1) else { return nil }
         (secours, depuis) = (secours + 1, nil)
         return secours == 1 ? .rattacher : .repartir
     }

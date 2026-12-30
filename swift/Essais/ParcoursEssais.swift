@@ -127,9 +127,14 @@ import XCTest
     }
     /// Fait défiler sans élan jusqu’à ce que l’élément soit bien en vue, loin de la barre du bas.
     private func descendre(vers e: XCUIElement) {
-        for _ in 0..<7 {
-            if e.exists, e.frame.midY > 130, e.frame.midY < a.frame.height * 0.72 { return }
-            point(0.5, 0.72).press(forDuration: 0.02, thenDragTo: point(0.5, 0.38), withVelocity: 700, thenHoldForDuration: 0.15)
+        var vu = false
+        for _ in 0..<10 {
+            let y = e.exists ? e.frame.midY : nil
+            if let y, y > 130, y < a.frame.height * 0.72 { return }
+            // Un geste un peu vif l’a parfois dépassé.
+            let revenir = y.map { $0 <= 130 } ?? vu
+            vu = vu || y != nil
+            point(0.5, revenir ? 0.42 : 0.72).press(forDuration: 0.02, thenDragTo: point(0.5, revenir ? 0.62 : 0.38), withVelocity: 700, thenHoldForDuration: 0.15)
             attendre(0.6)
         }
     }
@@ -813,14 +818,8 @@ import XCTest
         photo("125-debout-ferme", apres: 1)
 
         // Un film : le bouton n’avait couché que la chaîne, il s’ouvre debout.
-        onglet("Recherche")
-        guard toucher(a.searchFields.firstMatch, "champ de recherche", 20) else { return }
-        a.searchFields.firstMatch.typeText("dernier mer\n")
         // Le film, et non le programme du même nom à la télé.
-        guard toucher(bouton("Le Dernier Méridien, 2026"), "Le Dernier Méridien") else { return }
-        attendre(2)
-        let deja = a.buttons["Reprendre"].firstMatch
-        toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture")
+        film("dernier mer\n", "Le Dernier Méridien, 2026")
         sens(false, "le film")
         depart("le film debout", debout: true)
         photo("126-debout-film", apres: 2)
@@ -914,8 +913,9 @@ import XCTest
         a.searchFields.firstMatch.typeText(mots)
         guard toucher(bouton(fiche), fiche, ligne: ligne) else { return }
         attendre(2)
-        let deja = a.buttons["Reprendre"].firstMatch
-        toucher(deja.exists ? deja : a.buttons["Lecture"].firstMatch, "lecture", ligne: ligne)
+        // Commencé, ou déjà vu jusqu’au bout, il ne porte pas le même nom.
+        let deja = ["Reprendre", "Revoir"].map { a.buttons[$0].firstMatch }.first(where: \.exists)
+        toucher(deja ?? a.buttons["Lecture"].firstMatch, "lecture", ligne: ligne)
     }
 
     /// Un bouton par réglage de la vidéo, chacun avec son menu ; et la langue voulue partout, choisie dans la vidéo ou dans les réglages.
