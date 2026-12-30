@@ -26,6 +26,8 @@ public struct Media: Sendable, Equatable {
 
     /// La même vidéo, dans la même version : rien à relancer.
     public func memeLecture(_ b: Media?) -> Bool { cle == b?.cle && choisie?.signature == b?.choisie?.signature }
+    /// Ce à quoi tient un choix fait à la main : la chaîne, le film, ou toute la série.
+    public var cleOeuvre: String { repere.map { $0.genre == .film ? $0.cle : "serie:\($0.id)" } ?? cle }
     /// Le même film, ou deux épisodes de la même série.
     public func memeOeuvre(_ b: Media?) -> Bool { genre == b?.genre && genre != .direct && (cle == b?.cle || (repere != nil && repere?.id == b?.repere?.id)) }
 }
@@ -66,14 +68,6 @@ public enum Signal: Sendable {
 
 public enum Phase: Sendable { case repos, chargement, lecture, fin, panne }
 
-/// Langues choisies la dernière fois.
-public struct Langues: Codable, Sendable, Equatable {
-    public enum Textes: Codable, Sendable, Equatable { case sans, langue(String) }
-    public var audio: String?
-    public var textes: Textes?
-    public init(audio: String? = nil, textes: Textes? = nil) { (self.audio, self.textes) = (audio, textes) }
-}
-
 /// Une lecture, de l’ouverture à la fin : essais successifs, relances, reprise, langues.
 /// Ne connaît aucun lecteur vidéo : elle donne des ordres à un pilote, qui lui renvoie des signaux.
 @MainActor @Observable public final class Seance {
@@ -85,16 +79,20 @@ public struct Langues: Codable, Sendable, Equatable {
         public var noter: (Media, Double, Double) -> Void
         /// L’image tient depuis quelques secondes avec cet essai ; les autres, avant lui, n’avaient rien donné.
         public var montrer: (Media, Essai, [Echec]) -> Void
+        /// Les langues voulues pour toutes les vidéos.
         public var langues: () -> Langues
-        public var retenir: (Langues) -> Void
+        /// Celles que l’on a choisies à la main pour cette chaîne, ce film ou cette série, et de quoi les garder.
+        public var choisies: (Media) -> Langues
+        public var retenir: (Media, Langues) -> Void
         public var maintenant: () -> Date
         public var dormir: (Double) async throws -> Void
         /// Combien de fois plus longtemps attendre avant de croire une vidéo en panne.
         public var patience: Double
 
-        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping @MainActor (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, montrer: @escaping (Media, Essai, [Echec]) -> Void = { _, _, _ in }, langues: @escaping () -> Langues, retenir: @escaping (Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }, patience: Double = 1) {
+        public init(pilote: @escaping (Moteur) -> any Pilote, essais: @escaping (Media) -> [Essai], sonder: @escaping @MainActor (Essai) async -> Int, noter: @escaping (Media, Double, Double) -> Void, montrer: @escaping (Media, Essai, [Echec]) -> Void = { _, _, _ in }, langues: @escaping () -> Langues, choisies: @escaping (Media) -> Langues, retenir: @escaping (Media, Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }, patience: Double = 1) {
             (self.pilote, self.essais, self.sonder, self.noter, self.montrer) = (pilote, essais, sonder, noter, montrer)
-            (self.langues, self.retenir, self.maintenant, self.dormir, self.patience) = (langues, retenir, maintenant, dormir, patience)
+            (self.langues, self.choisies, self.retenir) = (langues, choisies, retenir)
+            (self.maintenant, self.dormir, self.patience) = (maintenant, dormir, patience)
         }
     }
 
@@ -141,7 +139,7 @@ public struct Langues: Codable, Sendable, Equatable {
     @ObservationIgnored private var depuis: Date?
     @ObservationIgnored private var note = Date.distantPast
     @ObservationIgnored private var cible: (position: Double, jusque: Date)?
-    @ObservationIgnored private var langueMise = (audio: false, textes: false)
+    @ObservationIgnored private var mise = MiseEnLangue()
     /// Un appel l’a mise en pause : elle repartira d’elle-même après.
     @ObservationIgnored private var coupee = false
     /// Le début de la pause.
@@ -245,26 +243,34 @@ public struct Langues: Codable, Sendable, Equatable {
         pilote?.muet(oui)
     }
 
+    /// À la main : cela vaut pour cette chaîne, ce film ou cette série, jusqu’à ce que l’on en change.
     public func choisirAudio(_ id: String) {
-        langueMise.audio = true
+        mise.audioChoisi = true
         pilote?.audio(id)
         for i in audio.indices { audio[i].active = audio[i].id == id }
-        if let p = audio.first(where: \.active), !p.langue.isEmpty {
-            var l = dehors.langues()
-            l.audio = p.langue
-            dehors.retenir(l)
-        }
+        guard let media, let p = audio.first(where: \.active) else { return }
+        var l = dehors.choisies(media)
+        (l.audio, l.nomAudio) = (p.langue, p.nom)
+        dehors.retenir(media, l)
+        // Une autre voix peut demander des sous-titres, ou s’en passer.
+        mettreLangues()
     }
 
     public func choisirSousTitre(_ id: String?) {
-        langueMise.textes = true
+        mise.textesChoisis = true
         pilote?.sousTitre(id)
         for i in sousTitres.indices { sousTitres[i].active = sousTitres[i].id == id }
+        guard let media else { return }
         let p = sousTitres.first(where: \.active)
-        if p?.langue.isEmpty == true { return }
-        var l = dehors.langues()
-        l.textes = p.map { .langue($0.langue) } ?? .sans
-        dehors.retenir(l)
+        var l = dehors.choisies(media)
+        (l.textes, l.nomTextes) = (p.map { .langue($0.langue) } ?? .sans, p?.nom)
+        dehors.retenir(media, l)
+    }
+
+    /// Les langues voulues ont changé : la vidéo en cours les prend aussitôt.
+    public func revoirLangues() {
+        mise = MiseEnLangue()
+        mettreLangues()
     }
 
     public func choisirVitesse(_ v: Double) {
@@ -365,7 +371,7 @@ public struct Langues: Codable, Sendable, Equatable {
         let e = liste[rang]
         if let ancien = essai, ancien.moteur != e.moteur { dehors.pilote(ancien.moteur).vider() }
         relance?.cancel()
-        (depuis, cible, langueMise, sourd, tient, debut, aRelancer) = (nil, nil, (false, false), false, false, position, false)
+        (depuis, cible, mise, sourd, tient, debut, aRelancer) = (nil, nil, MiseEnLangue(), false, false, position, false)
         (essai, phase, panne, audio, sousTitres, images, image) = (e, .chargement, nil, [], [], [], nil)
         let p = dehors.pilote(e.moteur)
         p.muet(muet)
@@ -428,20 +434,10 @@ public struct Langues: Codable, Sendable, Equatable {
     }
 
     private func mettreLangues() {
-        let voulues = dehors.langues()
-        if !langueMise.audio, let v = voulues.audio, let p = audio.first(where: { dansLaLangue($0.langue, v) }) {
-            langueMise.audio = true
-            if !p.active { pilote?.audio(p.id) }
-        }
-        if langueMise.textes { return }
-        switch voulues.textes {
-        case nil: return
-        case .sans: if sousTitres.contains(where: \.active) { pilote?.sousTitre(nil) }
-        case let .langue(v):
-            guard let p = sousTitres.first(where: { dansLaLangue($0.langue, v) }) else { return }
-            langueMise.textes = true
-            if !p.active { pilote?.sousTitre(p.id) }
-        }
+        guard let media else { return }
+        let r = mise.regler(audio: audio, sousTitres: sousTitres, voulues: dehors.langues(), choisies: dehors.choisies(media))
+        if let id = r.audio { pilote?.audio(id) }
+        if let id = r.textes { pilote?.sousTitre(id) }
     }
 
     private func avancer(_ p: Double, _ c: Double, _ d: Double) {

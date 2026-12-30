@@ -50,12 +50,23 @@ struct Reglages: View {
             } header: { Text("Affichage") }
             .listRowBackground(fond)
             Section {
-                Picker("Ouvrir les vidéos", selection: $prefs.debout) {
-                    Text("En paysage").tag(false)
-                    Text("En portrait").tag(true)
+                Picker("Langue", selection: $prefs.langues.audio) {
+                    Text("Celle de la vidéo").tag(String?.none)
+                    ForEach(languesProposees, id: \.code) { Text($0.nom).tag(String?.some($0.code)) }
                 }
+                Picker("Sous-titres", selection: Binding { modele.prefs.langues.textes ?? .siBesoin } set: { modele.prefs.langues.textes = $0 }) {
+                    Text("Si besoin").tag(Langues.Textes.siBesoin)
+                    Text("Sans").tag(Langues.Textes.sans)
+                    ForEach(languesProposees, id: \.code) { Text($0.nom).tag(Langues.Textes.langue($0.code)) }
+                }
+            } header: { Text("Langue par défaut") } footer: { Text("Mise d’office sur toutes les vidéos qui l’ont. « Si besoin » : des sous-titres seulement quand la voix est dans une autre langue.") }
+            .listRowBackground(fond)
+            // Celle qui continue en bas de l’écran les prend aussitôt.
+            .onChange(of: prefs.langues) { modele.lecture.seance.revoirLangues() }
+            Section {
+                Toggle("Toujours ouvrir en paysage", isOn: $prefs.paysage).tint(.green)
                 Toggle("Lecture en arrière-plan", isOn: $prefs.arrierePlan).tint(.green)
-            } header: { Text("Lecture") } footer: { Text("En arrière-plan, le son continue quand tu quittes Velvo ou que l’écran est éteint.") }
+            } header: { Text("Lecture") } footer: { Text("Sinon, une vidéo s’ouvre comme tu tiens l’iPhone. En arrière-plan, le son continue quand tu quittes Velvo ou que l’écran est éteint.") }
             .listRowBackground(fond)
             Section {
                 if let g = modele.genresAChoisir.first {

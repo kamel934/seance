@@ -163,30 +163,7 @@ public func adresseRejeu(_ source: Source, flux: String, _ p: Programme) -> Stri
     return "\(s)/timeshift/\(u.encode)/\(mdp.encode)/\(Int((p.duree / 60).rounded()))/\(m[1] ?? ""):\(m[2] ?? "")-\(m[3] ?? "")/\(flux).m3u8"
 }
 
-// MARK: - Langues et définitions
-
-private let nomsLangues: [(codes: Set<String>, nom: String)] = [
-    (["fr", "fre", "fra"], "Français"), (["en", "eng"], "Anglais"), (["ar", "ara"], "Arabe"), (["es", "spa"], "Espagnol"), (["de", "ger", "deu"], "Allemand"),
-    (["it", "ita"], "Italien"), (["pt", "por"], "Portugais"), (["nl", "dut", "nld"], "Néerlandais"), (["tr", "tur"], "Turc"), (["ru", "rus"], "Russe"),
-    (["pl", "pol"], "Polonais"), (["ja", "jpn"], "Japonais"), (["ko", "kor"], "Coréen"), (["zh", "chi", "zho"], "Chinois"), (["hi", "hin"], "Hindi"),
-    (["ro", "rum", "ron"], "Roumain"), (["el", "gre", "ell"], "Grec"), (["he", "heb"], "Hébreu"), (["sv", "swe"], "Suédois"), (["da", "dan"], "Danois"),
-    (["no", "nor", "nb", "nob"], "Norvégien"), (["fi", "fin"], "Finnois"), (["cs", "cze", "ces"], "Tchèque"), (["hu", "hun"], "Hongrois"),
-]
-private func codeCourt(_ c: String) -> String { c.lowercased().split(whereSeparator: { "-_".contains($0) }).first.map(String.init) ?? "" }
-private func langueDe(_ c: String) -> String? { nomsLangues.first { $0.codes.contains(codeCourt(c)) }?.nom }
-
-/// Noms que les fichiers répètent en anglais ou en code, sans rien apprendre de plus.
-private let repete = Motif(#"^(?:[a-z]{2,3}|french|english|arabic|spanish|german|italian|portuguese|dutch|turkish|russian|polish|japanese|korean|chinese|hindi|romanian|greek|hebrew|swedish|danish|norwegian|finnish|czech|hungarian|fran[cç]ais|anglais|arabe|espagnol|allemand|italien|portugais|n[ée]erlandais|turc|russe|polonais|japonais|unknown|undefined|track ?\d*|piste ?\d*)(?: ?\([a-z \-]+\))?$"#, sansCasse: true)
-
-/// Nom d’une piste audio ou de sous-titres : « Français », « Français, VFF Atmos », « Piste 3 ».
-public func nomLangue(_ code: String, _ nom: String, _ numero: Int) -> String {
-    let n = nom.rogne
-    let l = [langueDe(code), n.isEmpty || repete.correspond(n) ? nil : n].compactMap { $0 }
-    return !l.isEmpty ? l.joined(separator: ", ") : n.isEmpty ? "Piste \(numero)" : n
-}
-
-/// Vrai si une piste est dans la langue voulue, quelle que soit la façon d’écrire son code.
-public func dansLaLangue(_ code: String, _ voulue: String) -> Bool { codeCourt(code) == codeCourt(voulue) || (langueDe(code) != nil && langueDe(code) == langueDe(voulue)) }
+// MARK: - Définitions
 
 /// « 1080p » : la largeur compte, car beaucoup de films sont moins hauts que leur format.
 public func nomDefinition(_ t: CGSize) -> String {

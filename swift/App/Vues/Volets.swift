@@ -1,9 +1,8 @@
 import SwiftUI
 import VelvoCoeur
 
-/// Debout, ce qui se trouve sous l’image : les chaînes voisines, les autres épisodes, ou le film et ses réglages.
+/// Debout, ce qui se trouve sous l’image : ce qui passe et ses boutons, puis les chaînes voisines, les autres épisodes ou des films proches.
 struct SousImage: View {
-    @Binding var panneau: Lecteur.Panneau?
     @Environment(Modele.self) private var modele
     /// Ce que l’on regardait, le temps que le lecteur se referme.
     @State private var dernier: Media?
@@ -11,12 +10,10 @@ struct SousImage: View {
     var body: some View {
         let l = modele.lecture, m = l.seance.media ?? dernier
         VStack(alignment: .leading, spacing: 0) {
-            if panneau == .reglages, m?.genre == .direct || m?.genre == .episode {
-                EnTeteVolet(titre: "Réglages de la vidéo", grand: true) { withAnimation(.snappy) { panneau = nil } }.padding(.top, 6)
-                ScrollView { ReglagesVideo().padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24) }
-            } else if let m {
+            if let m {
                 if let c = l.chaine(de: m) {
                     FicheChaine(c: c)
+                    BoutonsVideo(debout: true).equatable()
                     VoletChaines()
                 } else { FicheVideo(m: m) }
             }
@@ -30,12 +27,11 @@ struct SousImage: View {
 private struct EnTeteVolet: View {
     let titre: String
     var nombre: Int?
-    var grand = false
     var fermer: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(titre).font(.velvo(grand ? 22 : 19, .gras)).tracking(-0.3).lineLimit(1).accessibilityAddTraits(.isHeader)
+            Text(titre).font(.velvo(19, .gras)).tracking(-0.3).lineLimit(1).accessibilityAddTraits(.isHeader)
             if let nombre { Text(Temps.nombre(nombre)).font(.velvo(15, .moyen)).foregroundStyle(Teinte.secondaire) }
             Spacer(minLength: 0)
             if let fermer { Button(action: fermer) { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Fermer le volet") }
@@ -130,12 +126,13 @@ private struct LigneZapping: View {
 
 // MARK: - Films et séries
 
-/// Ce que raconte la vidéo, puis les autres épisodes, ou les réglages d’un film.
+/// Ce que raconte la vidéo, puis les autres épisodes, ou des films proches.
 private struct FicheVideo: View {
     let m: Media
     @Environment(Modele.self) private var modele
     @State private var toutLire = false
     @State private var saison: Int?
+    @State private var voisins: (memeGenre: Bool, titres: [Oeuvre]) = (false, [])
 
     private var oeuvre: Une? {
         guard let r = m.repere else { return nil }
@@ -151,9 +148,10 @@ private struct FicheVideo: View {
             if let t = m.sousTitre { Text(t).font(.velvo(16, .moyen)).foregroundStyle(Teinte.secondaire).lineLimit(2) } else if let u { infos(u.oeuvre, f) }
         }
         .foregroundStyle(.white).padding(.horizontal, marge).padding(.top, 14).padding(.bottom, 12)
+        BoutonsVideo(debout: true).equatable()
         ScrollViewReader { lecteur in
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
                     if let r = e?.resume ?? (m.genre == .film ? f?.fiche.resume ?? u?.oeuvre.resume : nil) {
                         Text(r).font(.velvo(15)).lineSpacing(3).foregroundStyle(.white.opacity(0.88)).lineLimit(toutLire ? nil : 4)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
@@ -162,9 +160,10 @@ private struct FicheVideo: View {
                     }
                     if m.genre == .episode, let u, let f, !f.episodes.isEmpty {
                         ListeEpisodes(o: u.oeuvre, f: f, saison: $saison, enCours: e?.id)
-                    } else { ReglagesVideo().padding(.horizontal, marge) }
+                    }
+                    if !voisins.titres.isEmpty { Rangee(titre: voisins.memeGenre ? "Dans le même genre" : "Dans la même catégorie") { ForEach(voisins.titres) { CarteAffiche(u: Une(genre: .films, oeuvre: $0)) } } }
                 }
-                .foregroundStyle(.white).padding(.bottom, 24)
+                .foregroundStyle(.white).padding(.top, 2).padding(.bottom, 24)
             }
             // L’épisode que l’on regarde, même au milieu d’une longue saison.
             .onChange(of: e?.id, initial: true) {
@@ -172,7 +171,11 @@ private struct FicheVideo: View {
                 if let e, let i = f?.episodes.filter({ $0.saison == e.saison }).firstIndex(where: { $0.id == e.id }), i > 2 { Task { lecteur.scrollTo(e.id, anchor: .center) } }
             }
         }
-        .task(id: m.cle) { if let u { await modele.fiches.charger(u.genre, u.oeuvre) } }
+        .task(id: m.cle) {
+            guard let u else { return voisins = (false, []) }
+            let f = await modele.fiches.charger(u.genre, u.oeuvre)
+            voisins = m.genre == .film ? await modele.voisins(u, f) : (false, [])
+        }
     }
 
     private func infos(_ o: Oeuvre, _ f: FicheComplete?) -> some View {
@@ -183,65 +186,5 @@ private struct FicheVideo: View {
             ForEach(o.versions.etiquettes, id: \.self) { Etiquette(texte: $0) }
         }
         .font(.velvo(15, .moyen)).foregroundStyle(Teinte.secondaire)
-    }
-}
-
-// MARK: - Réglages
-
-/// Les réglages, couché, au bord de l’image.
-struct VoletReglages: View {
-    var body: some View { ScrollView { ReglagesVideo().padding(20) } }
-}
-
-/// Image, langue, sous-titres, vitesse, version et lecteur.
-struct ReglagesVideo: View {
-    @Environment(Modele.self) private var modele
-
-    var body: some View {
-        let s = modele.lecture.seance
-        VStack(alignment: .leading, spacing: 18) {
-            if s.audio.count > 1 { groupe("Langue") { ForEach(s.audio) { p in ligne(p.nom, p.active) { s.choisirAudio(p.id) } } } }
-            if !s.sousTitres.isEmpty {
-                groupe("Sous-titres") {
-                    ligne("Sans", !s.sousTitres.contains(where: \.active)) { s.choisirSousTitre(nil) }
-                    ForEach(s.sousTitres) { p in ligne(p.nom, p.active) { s.choisirSousTitre(p.id) } }
-                }
-            }
-            groupe("Image") {
-                ligne("Automatique", s.imageMax == nil, s.image.map(nomDefinition)) { s.choisirImage(nil) }
-                ForEach(s.images, id: \.height) { t in ligne(nomDefinition(t), s.imageMax == t) { s.choisirImage(t) } }
-            }
-            if !s.enDirect { groupe("Vitesse") { ForEach([0.5, 0.75, 1, 1.25, 1.5, 2], id: \.self) { v in ligne(v == 1 ? "Normale" : "\(v.formatted(.number.locale(Locale(identifier: "fr_FR"))))×", s.vitesse == v) { s.choisirVitesse(v) } } } }
-            let versions = (s.media?.versions ?? []).distinctes
-            if versions.count > 1 {
-                let actuelle = s.essai?.version?.signature
-                groupe("Version") {
-                    ForEach(versions, id: \.signature) { v in
-                        let n = versions.nommer(v, source: modele.nomSource)
-                        ligne(n.nom, v.signature == actuelle, n.detail) {
-                            if let m = s.media { modele.prefs.versions[m.repere.map { $0.genre == .film ? $0.cle : "serie:\($0.id)" } ?? m.cle] = v.signature }
-                            s.changerVersion(v)
-                        }
-                    }
-                }
-            }
-            if s.lecteurs.count > 1 {
-                groupe("Lecteur") {
-                    ligne("iPhone", s.essai?.moteur == .apple, "conseillé") { s.choisirLecteur(.apple) }
-                    ligne("VLC", s.essai?.moteur == .vlc, "si le son ou l’image manque") { s.choisirLecteur(.vlc) }
-                }
-            }
-        }
-    }
-
-    private func groupe<C: View>(_ titre: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(titre).font(.velvo(18, .gras)).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
-            c()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func ligne(_ nom: String, _ active: Bool, _ detail: String? = nil, _ faire: @escaping () -> Void) -> some View {
-        Button(action: faire) { LigneChoix((nom, detail ?? ""), active) }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
 }

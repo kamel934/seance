@@ -23,12 +23,16 @@ import Testing
     let lien = FauxLien()
     var t = Date(timeIntervalSince1970: 1_800_000_000)
     var notes: [String] = []
+    var langues = Langues(), choisies: [String: Langues] = [:]
     lazy var tele = Tele(.init(
         lien: lien,
         essais: { m in ["a", "b"].map { EssaiTele(adresse: "\(m.cle)/\($0)", type: "video/mp4") } },
         noter: { [unowned self] m, p, _ in notes.append("\(m.cle)@\(Int(p))") },
         suivant: { m in m.cle == "serie:x:1:1" ? Media(cle: "serie:x:1:2", genre: .episode, titre: "x", repere: Repere(genre: .episode, id: "x", titre: "x", saison: 1, numero: 2)) : nil },
         retrouver: { cle in Media(cle: cle, genre: .film, titre: "retrouvé") },
+        langues: { [unowned self] in langues },
+        choisies: { [unowned self] m in choisies[m.cleOeuvre] ?? Langues() },
+        retenir: { [unowned self] m, l in choisies[m.cleOeuvre] = l },
         maintenant: { [unowned self] in t },
         dormir: { _ in try await Task.sleep(for: .seconds(3600)) }))
     func laisser() async { for _ in 0..<20 { await Task.yield() } }
@@ -114,4 +118,21 @@ private let salonTv = Appareil(id: "1", nom: "Salon")
     s.tele.connecter(salonTv, film)
     s.tele.signaler(.deconnecte)
     #expect(s.tele.echec == "Salon ne répond pas" && s.tele.connexion == .aucune)
+}
+
+@MainActor @Test func laLangueVoulueSeMetAussiSurLaTele() async {
+    let s = Salon()
+    s.langues = Langues(audio: "fr", textes: .siBesoin)
+    s.tele.signaler(.connecte(salonTv, volume: 1))
+    s.tele.envoyer(film)
+    await s.laisser()
+    func pistes(_ mise: String) -> SignalTele { .pistes(audio: [Piste(id: "1", nom: "Anglais", langue: "en", active: mise == "1"), Piste(id: "2", nom: "Français", langue: "fr", active: mise == "2")], sousTitres: [Piste(id: "7", nom: "Français", langue: "fr", active: false)]) }
+    s.tele.signaler(pistes("1"))
+    s.tele.signaler(pistes("1"))
+    #expect(s.lien.ordres.dropFirst() == ["pistes 2"])
+    // À la main, l’anglais ; les sous-titres suivent, et le choix est gardé pour ce film.
+    s.tele.signaler(pistes("2"))
+    s.tele.choisirAudio("1")
+    #expect(s.lien.ordres.last == "pistes 1,7")
+    #expect(s.choisies["film:f"]?.audio == "en")
 }

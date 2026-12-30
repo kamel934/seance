@@ -33,6 +33,8 @@ import VelvoCoeur
     @ObservationIgnored private var fermeture: Task<Void, Never>?
     /// La télécommande de la télé est ouverte.
     var telecommande = false
+    /// Le bouton de la vidéo dont le menu est ouvert : les commandes attendent qu’il se referme.
+    var menu: String?
     /// Les chaînes entre lesquelles on zappe.
     private(set) var groupe = Groupe.toutes
 
@@ -45,8 +47,9 @@ import VelvoCoeur
             sonder: { await Reseau().sonder($0.adresse, entetes: $0.entetes) },
             noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
             montrer: { [unowned self] m, e, echecs in if m.genre == .direct { modele.prefs.hls.retenir(e, apres: echecs) } },
-            langues: { [unowned self] in modele.prefs.languesLecture },
-            retenir: { [unowned self] in modele.prefs.languesLecture = $0 },
+            langues: { [unowned self] in modele.prefs.langues },
+            choisies: { [unowned self] in modele.prefs.languesChoisies[$0.cleOeuvre] ?? Langues() },
+            retenir: { [unowned self] in modele.prefs.languesChoisies[$0.cleOeuvre] = $1 },
             patience: Self.patience))
         derangements = Derangements(s, self)
         return s
@@ -64,7 +67,10 @@ import VelvoCoeur
             essais: { [unowned self] in essaisTele($0, modele.sources) },
             noter: { [unowned self] in modele.prefs.noter($0, $1, $2) },
             suivant: { [unowned self] in modele.mediaSuivant($0) },
-            retrouver: { [unowned self] in await modele.media(cle: $0) }))
+            retrouver: { [unowned self] in await modele.media(cle: $0) },
+            langues: { [unowned self] in modele.prefs.langues },
+            choisies: { [unowned self] in modele.prefs.languesChoisies[$0.cleOeuvre] ?? Langues() },
+            retenir: { [unowned self] in modele.prefs.languesChoisies[$0.cleOeuvre] = $1 }))
     }
 
     // MARK: Hors de l’appli
@@ -154,7 +160,7 @@ import VelvoCoeur
         if !pleinEcran || sEnVa {
             tenuCouche = Self.tenue
             // Rangée en bas, on la regardait debout : la suivante s’ouvre de la même façon.
-            if tenuCouche == true { couche = true } else if reduit { couche = false } else if !commeAvant { couche = !modele.prefs.debout }
+            if tenuCouche == true { couche = true } else if reduit { couche = false } else if !commeAvant { couche = paysage }
             // Le lecteur est déjà là, rangé en bas ou en train de s’en aller.
             if pleinEcran || reduit { DelegueAppli.tourner(paysage: couche) }
             // Le clavier de la recherche passerait devant l’image.
@@ -203,11 +209,15 @@ import VelvoCoeur
 
     // MARK: Couché ou debout
 
-    /// Le bouton du lecteur : les prochaines vidéos s’ouvriront de la même façon.
-    func tourner() {
-        coucher(!couche)
-        modele.prefs.debout = !couche
+    /// Une vidéo s’ouvre comme on tient l’iPhone, donc debout le plus souvent, sauf si l’on préfère toujours le paysage.
+    private var paysage: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["VELVO_PAYSAGE"] != nil { return true }
+        #endif
+        return modele.prefs.paysage
     }
+    /// Le bouton du lecteur, pour cette vidéo seulement.
+    func tourner() { coucher(!couche) }
     private func coucher(_ oui: Bool) {
         guard pleinEcran, !sEnVa, couche != oui else { return }
         couche = oui
@@ -268,6 +278,25 @@ import VelvoCoeur
                 }
             }
         }
+    }
+
+    // MARK: Langues
+
+    /// Pour toutes les vidéos, celle-ci comprise : ce que l’on y avait choisi à la main s’efface.
+    func vouloir(audio: String?) {
+        modele.prefs.langues.audio = audio
+        oublier { ($0.audio, $0.nomAudio) = (nil, nil) }
+    }
+    func vouloir(textes: Langues.Textes) {
+        modele.prefs.langues.textes = textes
+        oublier { ($0.textes, $0.nomTextes) = (nil, nil) }
+    }
+    private func oublier(_ faire: (inout Langues) -> Void) {
+        if let c = seance.media?.cleOeuvre, var l = modele.prefs.languesChoisies[c] {
+            faire(&l)
+            modele.prefs.languesChoisies[c] = l == Langues() ? nil : l
+        }
+        seance.revoirLangues()
     }
 
     // MARK: Télé

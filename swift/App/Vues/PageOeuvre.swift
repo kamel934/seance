@@ -65,8 +65,7 @@ private struct FicheOeuvre: View {
         }
         let r = await modele.fiches.charger(genre, o)
         if !film, saison == nil { saison = aVoir?.episode.saison ?? r.episodes.first?.saison }
-        let (e, g, genres) = (modele.etalage, genre, r.fiche.genres ?? [])
-        voisins = await Task.detached { [o] in proches(de: o, dans: e.oeuvres(g), categories: e.catalogue.categories.filter { $0.genre == g }, genres: genres) }.value
+        voisins = await modele.voisins(u, r)
         if let s = r.saga { await modele.fiches.chargerSaga(s) }
     }
 
@@ -388,7 +387,7 @@ struct ChoixVersion: View {
 }
 
 /// Un choix parmi d’autres : son nom, ce qui le précise, et une coche pour celui qui est pris.
-struct LigneChoix: View {
+private struct LigneChoix: View {
     let nom: String
     let detail: String
     let active: Bool

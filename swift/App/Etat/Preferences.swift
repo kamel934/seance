@@ -17,8 +17,8 @@ import VelvoCoeur
     var maisons: [Genre: String] = [:] { didSet { garder() } }
     /// Comment se rangent les catégories et ce qu’elles contiennent ; absent : en liste.
     var presentations: [Genre: Presentation] = [:] { didSet { garder() } }
-    /// Les vidéos s’ouvrent debout.
-    var debout = false { didSet { garder() } }
+    /// Les vidéos s’ouvrent couchées, même quand on tient l’iPhone debout.
+    var paysage = false { didSet { garder() } }
     /// Le son continue quand on quitte l’appli ou que l’on éteint l’écran.
     var arrierePlan = false { didSet { garder() } }
     var avancements: Avancements = [:] { didSet { garder() } }
@@ -28,7 +28,10 @@ import VelvoCoeur
     var derniereChaine: String? { didSet { garder() } }
     var tri = Tri.ajout { didSet { garder() } }
     var groupe: Groupe? { didSet { garder() } }
-    var languesLecture = Langues() { didSet { garder() } }
+    /// Pour toutes les vidéos : au départ, la langue de l’iPhone.
+    var langues = Preferences.languesDeDepart { didSet { garder() } }
+    /// Les pistes choisies à la main, par chaîne, film ou série.
+    var languesChoisies: [String: Langues] = [:] { didSet { garder() } }
     /// Ce que l’on a appris des fournisseurs.
     var hls = HabitudesHls() { didSet { if hls != oldValue { garder() } } }
     /// Source affichée ; `nil` : toutes.
@@ -40,22 +43,27 @@ import VelvoCoeur
 
     private struct Copie: Codable {
         var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, ecartes: [Genre: Set<String>]?, maisons: [Genre: String]?
-        var presentations: [Genre: Presentation]?, debout: Bool?, arrierePlan: Bool?
+        var presentations: [Genre: Presentation]?, paysage: Bool?, arrierePlan: Bool?
         var avancements: Avancements?, versions: [String: String]?, recherches: [String]?, derniereChaine: String?, tri: Tri?, groupe: Groupe?
-        var languesLecture: Langues?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
+        var langues: Langues?, languesChoisies: [String: Langues]?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
     }
     @ObservationIgnored private var attente: Task<Void, Never>?
     @ObservationIgnored private var pret = false
     /// Dans la sauvegarde de l’iPhone : contrairement au catalogue, tout ceci serait perdu.
     private static let fichier = URL.documentsDirectory.appending(path: "preferences.json")
+    private static var languesDeDepart: Langues {
+        let l = langueProposee(Locale.preferredLanguages)
+        return Langues(audio: l, textes: .siBesoin, lue: l)
+    }
 
     init() {
         if let d = try? Data(contentsOf: Self.fichier), let c = try? JSONDecoder().decode(Copie.self, from: d) {
             (maListe, chainesFavorites, epinglees, masquees) = (c.maListe ?? [], c.chainesFavorites ?? [], c.epinglees ?? [], c.masquees ?? [])
             (ecartes, maisons, avancements, versions) = (c.ecartes ?? [:], c.maisons ?? [:], c.avancements ?? [:], c.versions ?? [:])
-            (presentations, debout, arrierePlan) = (c.presentations ?? [:], c.debout ?? false, c.arrierePlan ?? false)
+            (presentations, paysage, arrierePlan) = (c.presentations ?? [:], c.paysage ?? false, c.arrierePlan ?? false)
             (recherches, derniereChaine, tri, groupe) = (c.recherches ?? [], c.derniereChaine, c.tri ?? .ajout, c.groupe)
-            (languesLecture, hls, source, rappels, suivis) = (c.languesLecture ?? Langues(), c.hls ?? HabitudesHls(), c.source, c.rappels ?? [], c.suivis ?? [:])
+            (langues, languesChoisies) = (c.langues ?? langues, c.languesChoisies ?? [:])
+            (hls, source, rappels, suivis) = (c.hls ?? HabitudesHls(), c.source, c.rappels ?? [], c.suivis ?? [:])
         }
         pret = true
     }
@@ -71,7 +79,7 @@ import VelvoCoeur
 
     /// Tout de suite : l’appli part en arrière-plan.
     func ecrire() {
-        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, presentations: presentations, debout: debout, arrierePlan: arrierePlan, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, languesLecture: languesLecture, hls: hls, source: source, rappels: rappels, suivis: suivis)
+        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, presentations: presentations, paysage: paysage, arrierePlan: arrierePlan, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, langues: langues, languesChoisies: languesChoisies, hls: hls, source: source, rappels: rappels, suivis: suivis)
         try? JSONEncoder().encode(c).write(to: Self.fichier, options: .atomic)
     }
 
@@ -100,9 +108,10 @@ import VelvoCoeur
     /// Une appli neuve.
     func oublierTout() {
         (maListe, chainesFavorites, epinglees, masquees, ecartes, maisons) = ([], [], [], [], [:], [:])
-        (presentations, debout, arrierePlan) = ([:], false, false)
+        (presentations, paysage, arrierePlan) = ([:], false, false)
         (avancements, versions, recherches, derniereChaine, tri, groupe) = ([:], [:], [], nil, .ajout, nil)
-        (languesLecture, hls, source, rappels, suivis) = (Langues(), HabitudesHls(), nil, [], [:])
+        (langues, languesChoisies) = (Self.languesDeDepart, [:])
+        (hls, source, rappels, suivis) = (HabitudesHls(), nil, [], [:])
     }
     func oublierReprise(_ r: Repere) { avancements = avancements.filter { $0.value.repere.genre != r.genre || $0.value.repere.id != r.id } }
 }

@@ -41,10 +41,15 @@ struct CarteAffiche: View {
     let u: Une
     var largeur: CGFloat = 108
     var mention: String?
+    @Environment(Modele.self) private var modele
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        Button { navigation.aller(.oeuvre(u.genre, u.oeuvre.id)) } label: {
+        Button {
+            // Sous l’image du lecteur : la vidéo se range en bas, et la page s’ouvre.
+            modele.lecture.reduire()
+            navigation.aller(.oeuvre(u.genre, u.oeuvre.id))
+        } label: {
             Affiche(adresse: u.oeuvre.affiche, titre: u.oeuvre.titre, largeur: largeur, rayon: largeur < 100 ? 9 : 11, taille: largeur < 100 ? .vignette : .affiche)
                 .overlay(alignment: .bottomLeading) { if let mention { Etiquette(texte: mention, pleine: true).padding(6) } }
         }

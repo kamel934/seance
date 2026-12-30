@@ -58,11 +58,16 @@ public enum SignalTele: Sendable {
         public var suivant: (Media) -> Media?
         /// La vidéo que la télé passe déjà, d’après sa clé.
         public var retrouver: @MainActor (String) async -> Media?
+        /// Comme sur l’iPhone : les langues voulues partout, et celles choisies à la main pour cette vidéo.
+        public var langues: () -> Langues
+        public var choisies: (Media) -> Langues
+        public var retenir: (Media, Langues) -> Void
         public var maintenant: () -> Date
         public var dormir: (Double) async throws -> Void
 
-        public init(lien: any LienTele, essais: @escaping (Media) -> [EssaiTele], noter: @escaping (Media, Double, Double) -> Void, suivant: @escaping (Media) -> Media?, retrouver: @escaping @MainActor (String) async -> Media?, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        public init(lien: any LienTele, essais: @escaping (Media) -> [EssaiTele], noter: @escaping (Media, Double, Double) -> Void, suivant: @escaping (Media) -> Media?, retrouver: @escaping @MainActor (String) async -> Media?, langues: @escaping () -> Langues, choisies: @escaping (Media) -> Langues, retenir: @escaping (Media, Langues) -> Void, maintenant: @escaping () -> Date = { Date() }, dormir: @escaping (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
             (self.lien, self.essais, self.noter, self.suivant) = (lien, essais, noter, suivant)
+            (self.langues, self.choisies, self.retenir) = (langues, choisies, retenir)
             (self.retrouver, self.maintenant, self.dormir) = (retrouver, maintenant, dormir)
         }
     }
@@ -93,6 +98,7 @@ public enum SignalTele: Sendable {
     @ObservationIgnored private var vivant = Date.distantPast
     @ObservationIgnored private var envoi = Date.distantPast
     @ObservationIgnored private var cible: (position: Double, jusque: Date)?
+    @ObservationIgnored private var mise = MiseEnLangue()
 
     public init(_ dehors: Dehors) { self.dehors = dehors }
 
@@ -181,13 +187,23 @@ public enum SignalTele: Sendable {
     }
 
     public func choisirAudio(_ id: String) {
-        for i in audio.indices { audio[i].active = audio[i].id == id }
-        activer()
+        mise.audioChoisi = true
+        activer(audio: id)
+        guard let media, let p = audio.first(where: \.active) else { return }
+        var l = dehors.choisies(media)
+        (l.audio, l.nomAudio) = (p.langue, p.nom)
+        dehors.retenir(media, l)
+        mettreLangues()
     }
 
     public func choisirSousTitre(_ id: String?) {
-        for i in sousTitres.indices { sousTitres[i].active = sousTitres[i].id == id }
-        activer()
+        mise.textesChoisis = true
+        activer(textes: .some(id))
+        guard let media else { return }
+        let p = sousTitres.first(where: \.active)
+        var l = dehors.choisies(media)
+        (l.textes, l.nomTextes) = (p.map { .langue($0.langue) } ?? .sans, p?.nom)
+        dehors.retenir(media, l)
     }
 
     public func choisirVitesse(_ v: Double) {
@@ -248,7 +264,9 @@ public enum SignalTele: Sendable {
             position = p
             duree = enDirect ? 0 : d > 0 ? d : duree
             if t.timeIntervalSince(note) >= 5 { noter() }
-        case let .pistes(a, t): (audio, sousTitres) = (a, t)
+        case let .pistes(a, t):
+            (audio, sousTitres) = (a, t)
+            mettreLangues()
         case .fin:
             // Un direct qui s’arrête a été coupé par le serveur.
             if enDirect { return signaler(.erreur) }
@@ -298,7 +316,7 @@ public enum SignalTele: Sendable {
         envoi = dehors.maintenant()
         // La télé peut encore donner la position de la vidéo d’avant.
         cible = (position, envoi.addingTimeInterval(8))
-        (phase, panne, joue, audio, sousTitres) = (.chargement, nil, true, [], [])
+        (phase, panne, joue, audio, sousTitres, mise) = (.chargement, nil, true, [], [], MiseEnLangue())
         let v = VideoTele(essai: liste[rang], cle: media.cle, direct: enDirect, depart: enDirect ? 0 : position, vitesse: vitesse, titre: media.titre, sousTitre: media.sousTitre, image: media.image)
         let celle = tour
         Task {
@@ -311,5 +329,16 @@ public enum SignalTele: Sendable {
         charger()
     }
 
-    private func activer() { dehors.lien.pistes((audio + sousTitres).filter(\.active).map(\.id)) }
+    private func mettreLangues() {
+        guard let media else { return }
+        let r = mise.regler(audio: audio, sousTitres: sousTitres, voulues: dehors.langues(), choisies: dehors.choisies(media))
+        if r.audio != nil || r.textes != nil { activer(audio: r.audio, textes: r.textes) }
+    }
+
+    /// La télé attend d’un coup toutes les pistes à passer. `textes` à l’intérieur de `nil` : sans sous-titres.
+    private func activer(audio a: String? = nil, textes t: String?? = nil) {
+        if let a { for i in audio.indices { audio[i].active = audio[i].id == a } }
+        if let t { for i in sousTitres.indices { sousTitres[i].active = sousTitres[i].id == t } }
+        dehors.lien.pistes((audio + sousTitres).filter(\.active).map(\.id))
+    }
 }

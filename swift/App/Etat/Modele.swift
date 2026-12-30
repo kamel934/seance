@@ -104,6 +104,11 @@ nonisolated struct Vitrine: Sendable {
     }
 
     func nomSource(_ id: String) -> String? { sources.first { $0.id == id }?.nom }
+    /// Des titres du même genre que celui-ci ou, quand on l’ignore, de la même catégorie.
+    func voisins(_ u: Une, _ f: FicheComplete) async -> (memeGenre: Bool, titres: [Oeuvre]) {
+        let e = etalage, genres = f.fiche.genres ?? []
+        return await Task.detached { proches(de: u.oeuvre, dans: e.oeuvres(u.genre), categories: e.catalogue.categories.filter { $0.genre == u.genre }, genres: genres) }.value
+    }
 
     func renommer(_ id: String, _ nom: String) {
         guard let i = sources.firstIndex(where: { $0.id == id }), !nom.trimmingCharacters(in: .whitespaces).isEmpty else { return }

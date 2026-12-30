@@ -22,7 +22,7 @@ import Testing
     var t = Date(timeIntervalSince1970: 1_000_000)
     var notes: [Double] = []
     var montres: [String] = []
-    var langues = Langues()
+    var langues = Langues(), choisies: [String: Langues] = [:]
     var code = 404
     /// Le temps passe tout seul : la surveillance se déclenche.
     var defile = false
@@ -36,7 +36,8 @@ import Testing
             noter: { [self] _, p, _ in notes.append(p) },
             montrer: { [self] _, e, echecs in montres.append(([e.adresse] + echecs.map { $0.essai.adresse + ($0.sansImage ? " sans image" : $0.lent ? " trop lent" : " en panne") }).joined(separator: ", ")) },
             langues: { [self] in langues },
-            retenir: { [self] in langues = $0 },
+            choisies: { [self] in choisies[$0.cleOeuvre] ?? Langues() },
+            retenir: { [self] in choisies[$0.cleOeuvre] = $1 },
             maintenant: { [self] in t },
             // Les relances sont immédiates ; la surveillance d’une seconde, elle, ne se déclenche pas.
             dormir: { [self] s in
@@ -156,16 +157,124 @@ import Testing
     #expect(b.seance.position == 3001)
 }
 
-@MainActor @Test func laLangueChoisieEstRetrouveeLaFoisSuivante() {
+// MARK: Langues
+
+private func voix(_ codes: String..., active: Int = 1) -> [Piste] { codes.enumerated().map { i, c in Piste(id: "\(i + 1)", nom: nomLangue(c, "", i + 1), langue: c, active: i + 1 == active) } }
+private func textes(_ noms: (String, String)..., active: Int = 0) -> [Piste] { noms.enumerated().map { i, n in Piste(id: "\(i + 1)", nom: nomLangue(n.0, n.1, i + 1), langue: n.0, active: i + 1 == active) } }
+private let filmX = Media(cle: "film:x", genre: .film, titre: "X"), filmY = Media(cle: "film:y", genre: .film, titre: "Y")
+
+@MainActor @Test func laLangueVoulueSeMetSurToutesLesVideos() {
     let b = Banc()
-    b.seance.ouvrir(Media(cle: "film:x", genre: .film, titre: "X"))
-    let audio = [Piste(id: "1", nom: "Anglais", langue: "eng", active: true), Piste(id: "2", nom: "Français", langue: "fre", active: false)]
-    b.seance.signaler(.pistes(audio: audio, sousTitres: []))
+    b.langues = Langues(audio: "fr", textes: .siBesoin)
+    b.seance.ouvrir(filmX)
+    b.seance.signaler(.pistes(audio: voix("eng", "fre"), sousTitres: []))
+    #expect(b.apple.ordres.last == "audio 2")
+    // Déjà en français, ou sans français du tout : rien à changer.
+    for pistes in [voix("fr-FR", "en"), voix("eng", "ger")] {
+        b.seance.ouvrir(filmY)
+        b.seance.signaler(.pistes(audio: pistes, sousTitres: []))
+        #expect(b.apple.ordres.last == "charger film:y-a à 0")
+    }
+}
+
+@MainActor @Test func lesPistesArriventUneAUneEtRienNEstDemandeDeuxFois() {
+    let b = Banc()
+    b.langues = Langues(audio: "fr", textes: .siBesoin)
+    b.seance.ouvrir(filmX)
+    b.seance.signaler(.pistes(audio: voix("eng"), sousTitres: []))
+    b.seance.signaler(.pistes(audio: voix("eng", "fre"), sousTitres: []))
+    // Le lecteur n’a pas encore obéi, et la voix à venir se passe de sous-titres.
+    for _ in 0..<3 { b.seance.signaler(.pistes(audio: voix("eng", "fre"), sousTitres: textes(("fre", "")))) }
+    #expect(b.apple.ordres.dropFirst() == ["audio 2"])
+}
+
+/// La voix, les sous-titres, celui qui est déjà mis ; et ce qui est demandé.
+@MainActor @Test(arguments: [
+    (["eng"], [("fre", ""), ("eng", "")], 0, "texte 1"),
+    (["eng"], [("fre", "Forced"), ("fre", "SDH"), ("fre", "Complets")], 0, "texte 3"),
+    (["eng"], [("fre", "Forced"), ("fre", "SDH")], 1, "texte 2"),
+    (["eng"], [("ger", "")], 0, nil),
+    (["fre"], [("fre", ""), ("eng", "")], 0, nil),
+    (["fre"], [("fre", ""), ("eng", "")], 1, "texte aucun"),
+    (["fre"], [("fre", "Forcés"), ("eng", "")], 1, nil),
+    (["und"], [("fre", "")], 0, nil),
+    (["qaa"], [("fre", "")], 0, "texte 1"),
+] as [([String], [(String, String)], Int, String?)])
+func desSousTitresSeulementSiBesoin(parlees: [String], ecrits: [(String, String)], mis: Int, demande: String?) {
+    let b = Banc()
+    b.langues = Langues(audio: "fr", textes: .siBesoin)
+    b.seance.ouvrir(filmX)
+    let audio = parlees.enumerated().map { i, c in Piste(id: "\(i + 1)", nom: nomLangue(c, "", i + 1), langue: c, active: i == 0) }
+    let l = ecrits.enumerated().map { i, n in Piste(id: "\(i + 1)", nom: nomLangue(n.0, n.1, i + 1), langue: n.0, active: i + 1 == mis) }
+    b.seance.signaler(.pistes(audio: audio, sousTitres: l))
+    #expect(b.apple.ordres.dropFirst().last == demande)
+}
+
+@MainActor @Test func lesSousTitresVoulusOuRefusesPartout() {
+    let b = Banc()
+    b.langues = Langues(audio: nil, textes: .langue("ar"))
+    b.seance.ouvrir(filmX)
+    b.seance.signaler(.pistes(audio: voix("eng", "ara"), sousTitres: textes(("eng", ""), ("ara", ""), active: 1)))
+    #expect(b.apple.ordres.dropFirst() == ["texte 2"])
+    b.langues.textes = .sans
+    b.seance.ouvrir(filmY)
+    b.seance.signaler(.pistes(audio: voix("eng"), sousTitres: textes(("eng", ""), active: 1)))
+    #expect(b.apple.ordres.last == "texte aucun")
+    // La voix que propose la vidéo, et des sous-titres dans la langue de l’iPhone quand ce n’est pas la sienne.
+    b.langues = Langues(audio: nil, textes: .siBesoin, lue: "fr")
+    b.seance.ouvrir(filmX)
+    b.seance.signaler(.pistes(audio: voix("eng", "fre"), sousTitres: textes(("eng", ""), ("fre", ""))))
+    #expect(b.apple.ordres.last == "texte 2")
+}
+
+@MainActor @Test func unChoixALaMainNeVautQuePourCeFilm() {
+    let b = Banc()
+    b.langues = Langues(audio: "fr", textes: .siBesoin)
+    b.seance.ouvrir(filmX)
+    b.seance.signaler(.pistes(audio: voix("fre", "eng"), sousTitres: textes(("fre", ""))))
     b.seance.choisirAudio("2")
-    #expect(b.langues.audio == "fre")
-    b.seance.ouvrir(Media(cle: "film:y", genre: .film, titre: "Y"))
-    b.seance.signaler(.pistes(audio: [Piste(id: "9", nom: "Français", langue: "fr", active: false)], sousTitres: []))
-    #expect(b.apple.ordres.last == "audio 9")
+    // En anglais, le français s’écrit ; et rien ne revient en arrière quand le lecteur a obéi.
+    #expect(b.apple.ordres.dropFirst() == ["audio 2", "texte 1"])
+    b.seance.signaler(.pistes(audio: voix("fre", "eng", active: 2), sousTitres: textes(("fre", ""), active: 1)))
+    b.seance.choisirSousTitre(nil)
+    b.seance.signaler(.pistes(audio: voix("fre", "eng", active: 2), sousTitres: textes(("fre", ""))))
+    #expect(b.apple.ordres.last == "texte aucun")
+    // Le film d’après suit de nouveau ce que l’on veut partout.
+    b.seance.ouvrir(filmY)
+    b.seance.signaler(.pistes(audio: voix("eng", "fre"), sousTitres: textes(("fre", ""))))
+    #expect(b.apple.ordres.last == "audio 2")
+    // Et celui-ci retrouve ses choix.
+    b.seance.ouvrir(filmX)
+    b.seance.signaler(.pistes(audio: voix("fre", "eng"), sousTitres: textes(("fre", ""), active: 1)))
+    #expect(b.apple.ordres.suffix(2) == ["audio 2", "texte aucun"])
+}
+
+@MainActor @Test func unChoixSuitTouteLaSerieJusquAuNomDeLaPiste() {
+    let b = Banc()
+    b.langues = Langues(audio: "fr", textes: .siBesoin)
+    func episode(_ n: Int) -> Media { Media(cle: "serie:s:1:\(n)", genre: .episode, titre: "S", repere: Repere(genre: .episode, id: "s", titre: "S", saison: 1, numero: n)) }
+    func pistes(_ mise: Int) -> [Piste] { [("fre", "VFF"), ("fre", "Audiodescription"), ("eng", "")].enumerated().map { i, n in Piste(id: "\(i + 1)", nom: nomLangue(n.0, n.1, i + 1), langue: n.0, active: i + 1 == mise) } }
+    b.seance.ouvrir(episode(1))
+    b.seance.signaler(.pistes(audio: pistes(3), sousTitres: []))
+    #expect(b.apple.ordres.last == "audio 1", "une voix ordinaire passe avant l’audiodescription")
+    b.seance.choisirAudio("2")
+    b.seance.ouvrir(episode(2))
+    b.seance.signaler(.pistes(audio: pistes(1), sousTitres: []))
+    #expect(b.apple.ordres.last == "audio 2")
+    // Cet épisode ne l’a pas : la même langue fait l’affaire.
+    b.seance.ouvrir(episode(3))
+    b.seance.signaler(.pistes(audio: voix("eng", "fre"), sousTitres: []))
+    #expect(b.apple.ordres.last == "audio 2")
+}
+
+@MainActor @Test func changerLaLangueVouluePrendEffetToutDeSuite() {
+    let b = Banc()
+    b.langues = Langues(audio: "fr", textes: .siBesoin)
+    b.seance.ouvrir(filmX)
+    b.seance.signaler(.pistes(audio: voix("fre", "eng"), sousTitres: []))
+    b.langues.audio = "en"
+    b.seance.revoirLangues()
+    #expect(b.apple.ordres.last == "audio 2")
 }
 
 @MainActor @Test func laVitesseSuitLaSerieMaisPasLeFilmSuivant() {
