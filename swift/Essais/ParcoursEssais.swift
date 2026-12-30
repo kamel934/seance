@@ -1202,6 +1202,7 @@ import XCTest
         onglet("Recherche")
         photo("143-rangee-recherche", apres: 2)
         onglet("Accueil")
+        toucher(a.buttons["Réglages"].firstMatch, "réglages", 20)
         attendre(1)
         for _ in 0..<3 { a.swipeUp() }
         let fin = a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Version")).firstMatch
