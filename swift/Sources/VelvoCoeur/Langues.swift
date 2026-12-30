@@ -71,6 +71,23 @@ extension [Piste] {
     }
 }
 
+/// Le code que les fournisseurs mettent devant un film dans cette langue. Le français n’y est pas : ses versions passent toujours les premières.
+private let paysDe: [String: Set<String>] = [
+    "en": ["EN", "UK", "US", "AU", "IE"], "ar": ["AR", "MA", "DZ", "TN", "EG", "LB", "KSA", "UAE", "QA", "IQ", "SY"], "es": ["ES", "LAT", "MX"], "de": ["DE", "AT"], "it": ["IT"], "pt": ["PT", "BR"], "nl": ["NL"], "tr": ["TR"],
+    "ru": ["RU"], "pl": ["PL"], "ja": ["JP"], "ko": ["KR"], "zh": ["CN"], "hi": ["IN"], "ro": ["RO"], "el": ["GR"], "he": ["IL"], "sv": ["SE"], "da": ["DK"], "no": ["NO"], "fi": ["FI"], "cs": ["CZ"], "hu": ["HU"],
+]
+
+extension [Version] {
+    /// Un même film existe souvent en plusieurs versions : celle de la langue voulue. `nil` : aucune ne le dit, ou elle est déjà la première.
+    public func parlant(_ langue: String?) -> Version? {
+        guard let pays = langue.flatMap({ langueDe($0) }).flatMap({ paysDe[$0.codes[0]] }) else { return nil }
+        func parle(_ v: Version) -> Bool { v.langue != .vf && v.langue != .vost && v.pays.map { pays.contains($0) } == true }
+        // « Plusieurs langues » la contient sans doute.
+        guard let v = first(where: parle) ?? first(where: { $0.langue == .multi }), v != first else { return nil }
+        return v
+    }
+}
+
 /// Met d’office les langues voulues dans une vidéo, tant que l’on n’y a pas touché.
 struct MiseEnLangue {
     /// Choisis à la main depuis que la vidéo est là : on n’y revient plus.

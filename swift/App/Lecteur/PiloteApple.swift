@@ -138,7 +138,33 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         horloge = lecteur.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in MainActor.assumeIsolated { self?.battre(t.seconds) } }
         lecteur.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] in self?.etat($0) }.store(in: &suivis)
         lecteur.publisher(for: \.isExternalPlaybackActive).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] in self?.versTele($0) }.store(in: &suivis)
+        #if DEBUG
+        if let f = ProcessInfo.processInfo.environment["VELVO_JOURNAL"] { tenirJournal(f) }
+        #endif
     }
+
+    #if DEBUG
+    /// Seconde par seconde, ce que fait le lecteur : de quoi savoir, dans un essai où l’image se fige, qui s’est arrêté.
+    private func tenirJournal(_ fichier: String) {
+        Task { [weak self] in
+            if !FileManager.default.fileExists(atPath: fichier) { FileManager.default.createFile(atPath: fichier, contents: nil) }
+            guard let h = FileHandle(forWritingAtPath: fichier) else { return }
+            while let self {
+                if let i = lecteur.currentItem {
+                    // Surtout pas `accessLog()`, qui bloque l’appli plusieurs secondes.
+                    let charge = i.loadedTimeRanges.last?.timeRangeValue.end.seconds ?? 0
+                    let images = i.tracks.first { $0.assetTrack?.mediaType == .video }?.currentVideoFrameRate ?? -1
+                    // Reste la même tant que rien, au-dessus de l’image, n’a arrêté le temps.
+                    let decalage = calque.convertTime(CACurrentMediaTime(), from: nil) - CACurrentMediaTime()
+                    let ligne = String(format: "%@ etat=%d taux=%.2f position=%.1f charge=%.1f images=%.0f montre=%d decalage=%.1f taille=%.0fx%.0f\n", Date.now.formatted(.iso8601.time(includingFractionalSeconds: false)), lecteur.timeControlStatus.rawValue, lecteur.rate, i.currentTime().seconds, charge, images, calque.isReadyForDisplay ? 1 : 0, decalage, calque.bounds.width, calque.bounds.height)
+                    _ = try? h.seekToEnd()
+                    try? h.write(contentsOf: Data(ligne.utf8))
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+    #endif
 
     // MARK: Ordres
 
@@ -379,6 +405,8 @@ struct VueApple: UIViewRepresentable {
     let pilote: PiloteApple
     var remplir: Bool
     var arrondi: CGFloat = 0
+    /// Elle attend que le lecteur soit en place.
+    var accrochee = true
 
     final class Vue: UIView {
         var calque: AVPlayerLayer?
@@ -396,12 +424,15 @@ struct VueApple: UIViewRepresentable {
     func makeUIView(context: Context) -> Vue {
         let v = Vue()
         (v.calque, v.backgroundColor) = (pilote.calque, .black)
-        v.layer.addSublayer(pilote.calque)
         pilote.preparerPetite()
         return v
     }
     func updateUIView(_ v: Vue, context: Context) {
-        if pilote.calque.superlayer !== v.layer { v.layer.addSublayer(pilote.calque) }
+        switch (accrochee, pilote.calque.superlayer === v.layer) {
+        case (true, false): v.layer.addSublayer(pilote.calque)
+        case (false, true): pilote.calque.removeFromSuperlayer()
+        default: break
+        }
         pilote.calque.videoGravity = remplir ? .resizeAspectFill : .resizeAspect
         v.setNeedsLayout()
         context.animate { v.arrondirAGauche(arrondi) }

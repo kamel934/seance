@@ -159,7 +159,7 @@ struct Onglets: View {
             // Au-dessus des pages, et non dans un écran à part : debout, on le tire vers le bas pour les retrouver.
             if lecture.pleinEcran || lecture.reduit {
                 Lecteur()
-                    .transition(lecture.couche || lecture.reduit ? AnyTransition.opacity : AnyTransition.offset(y: 1100)).zIndex(1)
+                    .transition(lecture.couche || lecture.reduit || lecture.arrivee == .surPlace ? AnyTransition.opacity : AnyTransition.offset(y: 1100)).zIndex(1)
             }
         }
         .environment(navigation)

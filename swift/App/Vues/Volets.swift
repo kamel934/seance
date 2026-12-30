@@ -148,7 +148,7 @@ private struct FicheVideo: View {
             if let t = m.sousTitre { Text(t).font(.velvo(16, .moyen)).foregroundStyle(Teinte.secondaire).lineLimit(2) } else if let u { infos(u.oeuvre, f) }
         }
         .foregroundStyle(.white).padding(.horizontal, marge).padding(.top, 14).padding(.bottom, 12)
-        BoutonsVideo(debout: true).equatable()
+        BoutonsVideo(debout: true, bord: marge).equatable()
         ScrollViewReader { lecteur in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {

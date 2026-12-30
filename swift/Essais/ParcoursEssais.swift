@@ -9,14 +9,16 @@ import XCTest
 
     // MARK: Outils
 
-    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone. `couche` : les vidéos s’ouvrent couchées ; sinon, comme on tient l’iPhone.
-    private func ouvrir(remise: Bool = false, verrou: Bool = false, couche: Bool = true, patience: Int = 600) {
+    /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone. `couche` : les vidéos s’ouvrent couchées ; sinon, comme on tient l’iPhone. `lente` : le lecteur met quatre secondes à monter, et l’image arrive avant la fin.
+    private func ouvrir(remise: Bool = false, verrou: Bool = false, couche: Bool = true, patience: Int = 600, lente: Bool = false) {
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
         a.launchEnvironment["VELVO_PATIENCE"] = "\(patience)"
         if couche { a.launchEnvironment["VELVO_PAYSAGE"] = "1" }
+        if lente { a.launchEnvironment["VELVO_MONTEE"] = "4" }
         a.launchEnvironment["VELVO_ARRIVE"] = Self.arrivee
+        if let d = ProcessInfo.processInfo.environment["VELVO_PHOTOS"] { a.launchEnvironment["VELVO_JOURNAL"] = d + "/lecteur.log" }
         // Il écrit sinon plusieurs lignes de journal pour chaque élément qu’il regarde : trente secondes par question sur une longue liste.
         a.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         if remise { a.launchEnvironment["VELVO_REMISE"] = "1" }
@@ -265,7 +267,11 @@ import XCTest
         }
         XCTAssertTrue(image, "\(quoi) ne part pas", line: ligne)
         print("MESURE \(quoi) : image au bout de \(Int(Date().timeIntervalSince(debut))) s")
+        // Deux fois : la première, c’est peut-être le lecteur qui finit de monter.
+        XCTAssertTrue(bouge(libre) && bouge(libre), "\(quoi) : l’image est figée", line: ligne)
     }
+    /// Un morceau de l’image où aucune commande ne se pose : le rond qui tourne ferait croire qu’elle bouge. Couché, la photo reste rangée debout.
+    private var libre: CGRect { couchee ? CGRect(x: 0.3, y: 0.2, width: 0.4, height: 0.15) : CGRect(x: 0.2, y: 0.235, width: 0.6, height: 0.05) }
     private var couchee: Bool { a.frame.width > a.frame.height }
     /// L’écran montre-t-il autre chose que du noir, de part et d’autre des commandes ?
     private var image: Bool { eclaire(couchee ? [(0.38, 0.3), (0.62, 0.3), (0.38, 0.7), (0.62, 0.7)] : [(0.3, 0.1), (0.7, 0.1), (0.3, 0.25), (0.7, 0.25)]) }
@@ -451,6 +457,11 @@ import XCTest
         photo("21-lecteur-seul", apres: 0.6)
         commandes()
         photo("22-lecteur-commandes", apres: 0.4)
+        // Les commandes vont et viennent : en apparaissant, elles ont déjà arrêté l’appli, mais pas à chaque fois.
+        for _ in 1...8 {
+            sansCommandes()
+            commandes()
+        }
         if toucher(a.buttons["Chaînes"].firstMatch, "liste des chaînes") {
             photo("23-lecteur-chaines", apres: 2)
             point(0.85, 0.5).tap()
@@ -769,7 +780,7 @@ import XCTest
     /// On tient l’iPhone debout, et les vidéos s’ouvrent ainsi : l’image en haut de l’écran, et la suite dessous, les chaînes, des films proches ou les épisodes.
     func testDebout() {
         XCUIDevice.shared.orientation = .portrait
-        ouvrir(couche: false)
+        ouvrir(couche: false, lente: true)
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
@@ -862,6 +873,8 @@ import XCTest
         XCTAssertEqual(a.frame.width > a.frame.height, couche, "\(quoi) : l’écran n’est pas dans le bon sens", line: ligne)
         attendre(1.5)
         guard !couche, present(video, "\(quoi) : l’image", ligne: ligne) else { return }
+        // Le lecteur monte peut-être encore.
+        while abs(video.frame.minY - 62) > 2, Date() < limite { attendre(0.3) }
         XCTAssertEqual(video.frame.width, a.frame.width, accuracy: 1, "\(quoi) : l’image ne prend pas toute la largeur", line: ligne)
         XCTAssertEqual(video.frame.height, a.frame.width * 9 / 16, accuracy: 2, "\(quoi) : l’image n’est pas en 16/9", line: ligne)
         XCTAssertEqual(video.frame.minY, 62, accuracy: 2, "\(quoi) : l’image n’est pas en haut", line: ligne)
@@ -961,7 +974,7 @@ import XCTest
         toucher(commence("Langue, "), "la langue par défaut")
         photo("177-reglages-langues", apres: 1)
         toucher(a.buttons["Français"].firstMatch, "français")
-        attendre(1)
+        photo("177-reglages-francais", apres: 1)
         toucher(barre, "la barre")
         sens(false, "le film rouvert")
         dit("Langue", "Français", 20)
@@ -1035,6 +1048,7 @@ import XCTest
             attendre(1.5)
             XCTAssertTrue(video.exists, "\(quoi) : le lecteur s’est fermé", line: ligne)
             XCTAssertFalse(a.buttons["Fermer"].firstMatch.exists, "\(quoi) : les commandes se sont montrées", line: ligne)
+            XCTAssertTrue(bouge(libre), "\(quoi) : l’image est figée", line: ligne)
         }
         XCTAssertGreaterThan(regler(0.85, de: 0.3, a: 0.03, "180-son-debout") ?? 0, 0.97, "le son ne monte pas")
         rienDAutre("le son, debout")

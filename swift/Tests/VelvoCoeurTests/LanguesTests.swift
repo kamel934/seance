@@ -16,6 +16,22 @@ func unePisteSeNommeParSaLangue(code: String, nom: String, attendu: String) { #e
     #expect(Set(languesProposees.map(\.code)).count == languesProposees.count)
 }
 
+/// Quand le même film existe en plusieurs versions, celle de la langue voulue passe devant. En français, c’est déjà fait.
+@Test func laVersionDansLaLangueVouluePasseDevant() {
+    func v(_ flux: String, _ pays: String?, _ langue: Langue? = nil) -> Version {
+        var e = Etiquettes()
+        (e.pays, e.langue) = (pays, langue)
+        return Version("s", AccesFlux(flux: flux), e)
+    }
+    let l = [v("vf", "FR", .vf), v("multi", nil, .multi), v("arabe", "AR"), v("egypte", "EG"), v("vost", "US", .vost)]
+    #expect(l.parlant("ar")?.flux == "arabe")
+    // Aucune en anglais : celle en plusieurs langues le contient sans doute.
+    #expect(l.parlant("en")?.flux == "multi")
+    #expect(l.parlant("fr") == nil && l.parlant(nil) == nil)
+    #expect([v("vf", "FR", .vf), v("vost", nil, .vost)].parlant("ar") == nil)
+    #expect([v("arabe", "AR"), v("egypte", "EG")].parlant("ar") == nil)
+}
+
 @Test func unCodeSEcritDePlusieursFacons() {
     #expect(dansLaLangue("fra", "fr") && dansLaLangue("fr-CA", "fre") && dansLaLangue("vie", "vie"))
     #expect(!dansLaLangue("eng", "fr") && !dansLaLangue("", "fr") && !dansLaLangue("vie", "tha"))

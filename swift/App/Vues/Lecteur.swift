@@ -133,7 +133,7 @@ struct Lecteur: View {
         let l = modele.lecture, s = l.seance, petit = l.enBas, bords: Edge.Set = debout ? [] : .all
         let volet = chaines && !debout, vues = niveaux.genre == nil ? Double(max(0, 1 - p * 5)) : 0
         return ZStack {
-            Group { if s.essai?.moteur == .vlc { VueVLC(pilote: l.vlc, remplir: remplir && !debout, arrondi: arrondi) } else { VueApple(pilote: l.apple, remplir: remplir && !debout, arrondi: arrondi) } }.ignoresSafeArea(edges: bords)
+            Group { if s.essai?.moteur == .vlc { VueVLC(pilote: l.vlc, remplir: remplir && !debout, arrondi: arrondi) } else { VueApple(pilote: l.apple, remplir: remplir && !debout, arrondi: arrondi, accrochee: l.arrivee != .monte) } }.ignoresSafeArea(edges: bords)
             if s.surTele { surAirPlay.ignoresSafeArea(edges: bords) }
             if !petit {
                 gestes.ignoresSafeArea(edges: bords)
@@ -297,6 +297,7 @@ struct Lecteur: View {
                     return true
                 }
             }
+            .onEnded { v in niveaux.finir(v.translation) }
     }
 
     private func basculer() {
@@ -372,7 +373,8 @@ private struct Commandes: View {
             VStack(spacing: 0) {
                 LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: debout ? 80 : 130)
                 Spacer(minLength: 0)
-                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).frame(height: debout ? 90 : 240)
+                // Pas plus haut qu’il ne faut : les sous-titres d’un film passent juste au-dessus de sa frise.
+                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).frame(height: debout ? 90 : s.enDirect ? 240 : 170)
             }
             .ignoresSafeArea(edges: debout ? [] : .all).allowsHitTesting(false)
             VStack(spacing: 0) {

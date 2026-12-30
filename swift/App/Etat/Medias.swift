@@ -6,8 +6,8 @@ func nomEpisode(_ saison: Int, _ numero: Int, _ titre: String?) -> String { ["S\
 
 /// De la fiche à la vidéo : tout ce qu’il faut savoir pour lancer une chaîne, un film ou un épisode.
 extension Modele {
-    /// La version choisie à la main pour ce titre, si le fournisseur la propose encore.
-    func versionChoisie(_ cle: String, _ l: [Version]) -> Version? { prefs.versions[cle].flatMap(l.retrouver) }
+    /// La version choisie à la main pour ce titre, si le fournisseur la propose encore ; sinon, celle de la langue voulue partout.
+    func versionChoisie(_ cle: String, _ l: [Version]) -> Version? { prefs.versions[cle].flatMap(l.retrouver) ?? l.parlant(prefs.langues.audio) }
 
     private func depart(_ r: Repere) -> Double { prefs.avancements[r.cle].flatMap { $0.vu ? nil : $0.position } ?? 0 }
 

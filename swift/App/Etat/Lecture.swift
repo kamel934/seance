@@ -28,6 +28,10 @@ import VelvoCoeur
     private(set) var sEnVa = false
     /// Couché sur tout l’écran ; sinon debout, avec la suite sous l’image.
     private(set) var couche = true
+    /// Debout, il monte du bas de l’écran, et l’image attend qu’il soit en place : une vidéo qui démarre avant s’y figerait pour de bon. Au retour de la petite fenêtre, il se montre sans bouger, pour qu’elle trouve sa place.
+    enum Arrivee { case finie, monte, surPlace }
+    private(set) var arrivee = Arrivee.finie
+    @ObservationIgnored private var arrivees = 0
     /// Comment on tient vraiment l’iPhone ; inconnu tant qu’il est à plat.
     @ObservationIgnored private var tenuCouche: Bool?
     @ObservationIgnored private var fermeture: Task<Void, Never>?
@@ -166,10 +170,26 @@ import VelvoCoeur
             // Le clavier de la recherche passerait devant l’image.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
+        let arrive = !pleinEcran && !reduit
+        if arrive {
+            arrivee = couche ? .finie : commeAvant ? .surPlace : .monte
+            arrivees += 1
+        }
+        let n = arrivees
         // Couché, l’écran tourne aussitôt : le noir le précède de peu.
-        withAnimation(reduit ? Self.mouvement : couche ? .easeOut(duration: 0.15) : .smooth(duration: 0.35)) { (sEnVa, pleinEcran, reduit, enBas) = (false, true, false, false) }
+        withAnimation(reduit ? Self.mouvement : couche || arrivee == .surPlace ? .easeOut(duration: 0.15) : .smooth(duration: Self.montee)) { (sEnVa, pleinEcran, reduit, enBas) = (false, true, false, false) } completion: { [unowned self] in
+            // Refermé puis rouvert aussitôt, c’est la seconde arrivée qui compte. Une autre vidéo choisie pendant qu’il monte n’en est pas une.
+            if arrive, n == arrivees { arrivee = .finie }
+        }
         couvrir(true)
     }
+    /// Le temps qu’il met à monter. Le robot des essais le rallonge : l’image arrive alors toujours avant la fin.
+    private static let montee: Double = {
+        #if DEBUG
+        if let s = ProcessInfo.processInfo.environment["VELVO_MONTEE"].flatMap(Double.init) { return s }
+        #endif
+        return 0.35
+    }()
 
     // MARK: Ranger en bas
 

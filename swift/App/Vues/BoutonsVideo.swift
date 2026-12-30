@@ -6,16 +6,18 @@ import VelvoCoeur
 struct BoutonsVideo: View, Equatable {
     /// Des tuiles sous l’image ; couché, des capsules posées dessus.
     let debout: Bool
+    /// Celle de ce qui est écrit au-dessus des tuiles.
+    var bord: CGFloat = 16
     @Environment(Modele.self) private var modele
 
     /// Les commandes se redessinent plusieurs fois par seconde, avec la position du film ; ces boutons, seulement quand ils changent.
     nonisolated static func == (a: Self, b: Self) -> Bool { a.debout == b.debout }
 
     var body: some View {
-        let l = [langue, sousTitres, image, version, vitesse].compactMap { $0 }
-        if !l.isEmpty {
+        let l = [langue, sousTitres, image, version, vitesse]
+        if l.contains(where: { $0 != nil }) {
             Group {
-                if debout { rangee(l).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 12) } else {
+                if debout { rangee(l).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, bord).padding(.bottom, 12) } else {
                     // Sur un petit iPhone, tous n’y tiennent pas toujours.
                     ViewThatFits(in: .horizontal) {
                         rangee(l)
@@ -27,7 +29,9 @@ struct BoutonsVideo: View, Equatable {
         }
     }
 
-    private func rangee(_ l: [Choix]) -> some View { GlassEffectContainer(spacing: 8) { HStack(spacing: 8) { ForEach(l) { BoutonMenu(c: $0, debout: debout) } } } }
+    /// Un par un, sans `ForEach` : pendant que les commandes apparaissent, SwiftUI mesure cette rangée depuis un autre fil que le principal. Y composer une liste arrêtait l’appli.
+    private func rangee(_ l: [Choix?]) -> some View { GlassEffectContainer(spacing: 8) { HStack(spacing: 8) { bouton(l[0]); bouton(l[1]); bouton(l[2]); bouton(l[3]); bouton(l[4]) } } }
+    @ViewBuilder private func bouton(_ c: Choix?) -> some View { if let c { BoutonMenu(c: c, debout: debout) } }
 
     // MARK: Ce que l’on peut choisir
 
@@ -112,11 +116,10 @@ private func ligne(_ titre: String, _ mise: Bool, _ detail: String? = nil, _ fai
 }
 private func groupe(_ l: [UIMenuElement], _ titre: String = "") -> UIMenuElement { UIMenu(title: titre, options: .displayInline, children: l) }
 
-private struct Choix: Identifiable {
+private struct Choix {
     let nom: String, valeur: String
     /// Composé au moment où il s’ouvre.
     let menu: () -> [UIMenuElement]
-    var id: String { nom }
 }
 
 // MARK: - Le bouton et son menu

@@ -41,6 +41,9 @@ import SwiftUI
         }
     }
 
+    /// Quand l’appli a pris du retard, le dernier mouvement n’arrive qu’avec le doigt qui se lève.
+    func finir(_ d: CGSize) { if genre != nil { changer(par: -d.height - hauteur) } }
+
     /// Le doigt s’est levé, ou iOS a pris le geste. Vrai s’il réglait.
     func lever() -> Bool {
         attente?.cancel()

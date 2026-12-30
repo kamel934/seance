@@ -35,6 +35,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.velvo.tv
+        # Sous iOS 26 et 27, SwiftUI compose parfois une liste ou une page depuis un autre fil que le principal. Swift arrêterait alors l’appli : on lui demande de laisser faire. Le contrôle à la compilation, lui, reste entier.
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-dynamic-actor-isolation
         # Demandé par le module de Google.
         OTHER_LDFLAGS: $(inherited) -ObjC -lc++
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
