@@ -23,7 +23,6 @@ private struct FicheOeuvre: View {
     @State private var saison: Int?
     @State private var versions = false
     @State private var televiseurs = false
-    @State private var toutLire = false
     @State private var voisins: (memeGenre: Bool, titres: [Oeuvre]) = (false, [])
     @State private var descendu = false
     @State private var touches = 0
@@ -165,10 +164,7 @@ private struct FicheOeuvre: View {
 
     @ViewBuilder private var resume: some View {
         if let r = f?.fiche.resume ?? o.resume {
-            Text(r).font(.velvo(17)).lineSpacing(4).foregroundStyle(.white.opacity(0.9)).lineLimit(toutLire ? nil : 5)
-                .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                .onTapGesture { withAnimation(.snappy) { toutLire.toggle() } }
-                .accessibilityHint(toutLire ? "" : "Toucher pour tout lire").padding(.horizontal, marge)
+            Recit(texte: r).padding(.horizontal, marge)
         } else if f == nil { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 10) }
     }
 

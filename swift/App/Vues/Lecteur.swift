@@ -268,13 +268,7 @@ struct Lecteur: View {
                     case let .second(t): if saut != nil { sauter(t.location.x, g.size.width) } else { basculer() }
                     }
                 })
-                .simultaneousGesture(MagnifyGesture().onEnded { v in if l.couche, !l.tiree { withAnimation(.smooth(duration: 0.3)) { remplir = v.magnification > 1 } } })
-                .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in
-                    let y = v.translation.height
-                    // Debout, tirer l’image la range.
-                    guard l.couche, !l.tiree, abs(y) > 60, abs(y) > abs(v.translation.width) * 1.5 else { return }
-                    if direct { l.zapper(y < 0 ? 1 : -1) } else if y > 90 { l.fermer() }
-                })
+                .simultaneousGesture(MagnifyGesture().onChanged { _ in if niveaux.ceder() { l.tiree = false } }.onEnded { v in if l.couche, !l.tiree { withAnimation(.smooth(duration: 0.3)) { remplir = v.magnification > 1 } } })
                 .simultaneousGesture(regler(g.size))
         }
         .accessibilityElement().accessibilityLabel("Vidéo").accessibilityHint("Affiche ou masque les commandes").accessibilityAddTraits(.isButton).accessibilityAction { basculer() }.accessibilityIdentifier("video")
@@ -282,13 +276,16 @@ struct Lecteur: View {
         .sensoryFeedback(.selection, trigger: l.seance.enDirect ? l.seance.media?.cle : nil)
     }
 
-    /// Rester appuyé, puis monter ou descendre : à droite le son, à gauche la luminosité.
+    /// Monter ou descendre : à droite le son, à gauche la luminosité. Debout, descendre range l’image : il faut alors rester d’abord appuyé.
     private func regler(_ taille: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($appuye) { _, a, _ in a = true }
             .onChanged { v in
+                let couche = modele.lecture.couche
+                // Partis d’un bord, ces gestes sont à iOS : quitter l’appli, ouvrir ses réglages.
+                if couche, v.startLocation.y < 24 || v.startLocation.y > taille.height - 30 { return }
                 // Debout, l’image est tout en haut : le doigt a moins de place pour monter.
-                niveaux.suivre(v.translation, v.startLocation.x < taille.width / 2 ? .lumiere : .son, course: max(170, taille.height * 0.6)) {
+                niveaux.suivre(v.translation, v.startLocation.x < taille.width / 2 ? .lumiere : .son, course: max(170, taille.height * 0.6), descendre: couche) {
                     let l = modele.lecture
                     // Levé puis aussitôt reposé, pour monter encore : c’est le même geste qui continue.
                     guard l.pleinEcran, !l.sEnVa, !l.tiree || relache != nil, glisse == nil, !voletOuvert else { return false }

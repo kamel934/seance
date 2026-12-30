@@ -26,6 +26,7 @@ nonisolated struct Vitrine: Sendable {
 /// Tout ce que montre l’appli.
 @Observable final class Modele {
     let prefs = Preferences()
+    let traductions = Traductions()
     @ObservationIgnored private(set) lazy var guide = LeGuide(self)
     @ObservationIgnored private(set) lazy var fiches = LesFiches(self)
     @ObservationIgnored private(set) lazy var lecture = Lecture(self)

@@ -229,12 +229,12 @@ import VelvoCoeur
 
     // MARK: Couché ou debout
 
-    /// Une vidéo s’ouvre comme on tient l’iPhone, donc debout le plus souvent, sauf si l’on préfère toujours le paysage.
+    /// Une vidéo s’ouvre comme on tient l’iPhone, donc debout le plus souvent. Seul le robot des essais les veut couchées.
     private var paysage: Bool {
         #if DEBUG
         if ProcessInfo.processInfo.environment["VELVO_PAYSAGE"] != nil { return true }
         #endif
-        return modele.prefs.paysage
+        return false
     }
     /// Le bouton du lecteur, pour cette vidéo seulement.
     func tourner() { coucher(!couche) }
@@ -290,7 +290,7 @@ import VelvoCoeur
         // Le lecteur se referme une fois la petite fenêtre ouverte.
         Task {
             defer { rapetisse = false }
-            for _ in 0..<20 {
+            for _ in 0..<30 {
                 try? await Task.sleep(for: .milliseconds(100))
                 if enPetit {
                     quitterPleinEcran()

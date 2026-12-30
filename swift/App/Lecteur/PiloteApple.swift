@@ -114,6 +114,7 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     private var figee = ImageFigee()
     private var battements = 0
     private var petite: AVPictureInPictureController?
+    private var ouverture: Task<Void, Never>?
     private var pauseLongue: Task<Void, Never>?
     private var teleFinie: Task<Void, Never>?
     private var groupes: (audio: AVMediaSelectionGroup?, textes: AVMediaSelectionGroup?)
@@ -389,14 +390,25 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
     var peutRapetisser: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     var enPetit: Bool { petite?.isPictureInPictureActive == true }
 
-    /// La petite fenêtre ne s’ouvre qu’avec son bouton, jamais d’elle-même quand on quitte l’appli.
-    func preparerPetite() {
-        guard petite == nil, peutRapetisser else { return }
-        petite = AVPictureInPictureController(playerLayer: calque)
-        petite?.delegate = self
-        petite?.canStartPictureInPictureAutomaticallyFromInline = false
+    /// La petite fenêtre n’existe pas tant que l’on n’a pas touché son bouton : quitter l’appli ne peut donc pas l’ouvrir.
+    func rapetisser() {
+        if enPetit { return fermerPetite() }
+        ouverture?.cancel()
+        guard peutRapetisser, let p = AVPictureInPictureController(playerLayer: calque) else { return }
+        p.delegate = self
+        p.canStartPictureInPictureAutomaticallyFromInline = false
+        petite = p
+        ouverture = Task {
+            // Tout juste créée, il lui faut un instant avant de pouvoir s’ouvrir.
+            for _ in 0..<40 where !p.isPictureInPicturePossible {
+                try? await Task.sleep(for: .milliseconds(50))
+                if Task.isCancelled { return }
+            }
+            if p.isPictureInPicturePossible { p.startPictureInPicture() } else { petite = nil }
+        }
     }
-    func rapetisser() { enPetit ? petite?.stopPictureInPicture() : petite?.startPictureInPicture() }
+    /// Refermée, ou jamais ouverte.
+    private func oublierPetite() { Task { if !enPetit { petite = nil } } }
     func fermerPetite() { if enPetit { petite?.stopPictureInPicture() } }
 
     /// Hors de l’appli, seul le son compte : une image encore accrochée à l’écran l’arrêterait.
@@ -407,7 +419,13 @@ final class PiloteApple: NSObject, Pilote, AVPictureInPictureControllerDelegate 
         MainActor.assumeIsolated { rouvrir() }
         fini(true)
     }
-    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_: AVPictureInPictureController) { MainActor.assumeIsolated { ferme() } }
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_: AVPictureInPictureController) {
+        MainActor.assumeIsolated {
+            ferme()
+            oublierPetite()
+        }
+    }
+    nonisolated func pictureInPictureController(_: AVPictureInPictureController, failedToStartPictureInPictureWithError _: any Error) { MainActor.assumeIsolated { oublierPetite() } }
 }
 
 extension UIView {
@@ -443,7 +461,6 @@ struct VueApple: UIViewRepresentable {
     func makeUIView(context: Context) -> Vue {
         let v = Vue()
         (v.calque, v.backgroundColor) = (pilote.calque, .black)
-        pilote.preparerPetite()
         return v
     }
     func updateUIView(_ v: Vue, context: Context) {

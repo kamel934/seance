@@ -130,7 +130,6 @@ private struct LigneZapping: View {
 private struct FicheVideo: View {
     let m: Media
     @Environment(Modele.self) private var modele
-    @State private var toutLire = false
     @State private var saison: Int?
     @State private var voisins: (memeGenre: Bool, titres: [Oeuvre]) = (false, [])
 
@@ -153,10 +152,7 @@ private struct FicheVideo: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let r = e?.resume ?? (m.genre == .film ? f?.fiche.resume ?? u?.oeuvre.resume : nil) {
-                        Text(r).font(.velvo(15)).lineSpacing(3).foregroundStyle(.white.opacity(0.88)).lineLimit(toutLire ? nil : 4)
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                            .onTapGesture { withAnimation(.snappy) { toutLire.toggle() } }
-                            .accessibilityHint(toutLire ? "" : "Toucher pour tout lire").padding(.horizontal, marge)
+                        Recit(texte: r, taille: 15, interligne: 3, lignes: 4).padding(.horizontal, marge)
                     }
                     if m.genre == .episode, let u, let f, !f.episodes.isEmpty {
                         ListeEpisodes(o: u.oeuvre, f: f, saison: $saison, enCours: e?.id)

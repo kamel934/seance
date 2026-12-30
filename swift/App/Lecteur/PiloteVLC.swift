@@ -265,6 +265,8 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
     weak var pilote: PiloteVLC?
     var duree: Int64 = 0
     private(set) var enPetit = false
+    /// On a touché son bouton.
+    private var demandee = false
     private var fenetre: (any VLCPictureInPictureWindowControlling)?
 
     override init(frame: CGRect) {
@@ -288,7 +290,11 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
         for v in subviews.flatMap(\.subviews) where String(describing: type(of: v)).contains("Subpicture") { v.transform = CGAffineTransform(translationX: 0, y: -hauteur) }
     }
 
-    func rapetisser() { enPetit ? fenetre?.stopPictureInPicture() : fenetre?.startPictureInPicture() }
+    func rapetisser() {
+        if enPetit { return fermerPetite() }
+        demandee = true
+        fenetre?.startPictureInPicture()
+    }
     func fermerPetite() { if enPetit { fenetre?.stopPictureInPicture() } }
     func rafraichir() { fenetre?.invalidatePlaybackState() }
     /// Seulement avec son bouton, jamais d’elle-même quand on quitte l’appli.
@@ -301,7 +307,11 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
             f?.stateChangeEventHandler = { [weak self] oui in
                 guard let self else { return }
                 enPetit = oui
-                if !oui { pilote?.ferme() }
+                // Ouverte sans qu’on l’ait demandé : elle se referme aussitôt.
+                if oui { if !demandee { fermerPetite() } } else {
+                    demandee = false
+                    pilote?.ferme()
+                }
             }
         }
     }

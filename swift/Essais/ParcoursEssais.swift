@@ -10,13 +10,14 @@ import XCTest
     // MARK: Outils
 
     /// `verrou` : iOS a préparé l’appli avant le premier déverrouillage de l’iPhone. `couche` : les vidéos s’ouvrent couchées ; sinon, comme on tient l’iPhone. `lente` : le lecteur met quatre secondes à monter, et l’image arrive avant la fin.
-    private func ouvrir(remise: Bool = false, verrou: Bool = false, couche: Bool = true, patience: Int = 600, lente: Bool = false) {
+    private func ouvrir(remise: Bool = false, verrou: Bool = false, couche: Bool = true, patience: Int = 600, lente: Bool = false, traduction: String? = nil) {
         a = XCUIApplication()
         a.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         // Le robot est lent : les commandes du lecteur l’attendent.
         a.launchEnvironment["VELVO_PATIENCE"] = "\(patience)"
         if couche { a.launchEnvironment["VELVO_PAYSAGE"] = "1" }
         if lente { a.launchEnvironment["VELVO_MONTEE"] = "4" }
+        if let traduction { a.launchEnvironment["VELVO_TRADUCTION"] = traduction }
         a.launchEnvironment["VELVO_ARRIVE"] = Self.arrivee
         if let d = ProcessInfo.processInfo.environment["VELVO_PHOTOS"] { a.launchEnvironment["VELVO_JOURNAL"] = d + "/lecteur.log" }
         // Il écrit sinon plusieurs lignes de journal pour chaque élément qu’il regarde : trente secondes par question sur une longue liste.
@@ -492,7 +493,7 @@ import XCTest
         quitterEtRevenir("26-ecran-eteint")
         commandes()
         XCTAssertTrue(a.buttons["Pause"].firstMatch.waitForExistence(timeout: 12), "la chaîne ne reprend pas au retour")
-        point(0.5, 0.7).press(forDuration: 0.05, thenDragTo: point(0.5, 0.2))
+        toucher(a.buttons["Chaîne suivante"].firstMatch, "chaîne suivante")
         photo("26-lecteur-chaine-suivante", apres: 4)
         fermerLecteur()
         photo("27-retour-debout", apres: 1)
@@ -602,6 +603,37 @@ import XCTest
         descendre(vers: garde)
         photo("48-accueil-telecharges", apres: 0.8)
         if toucher(garde, "sur l’iPhone") { photo("49-telechargements", apres: 1.5) }
+    }
+
+    /// Une description en anglais : on la traduit une fois, et la page rouverte est déjà en français.
+    func testTraduction() {
+        let francais = "Deux sœurs traversent le désert, poursuivies par un hélicoptère qui ne se pose jamais."
+        func fiche(_ mots: String, _ titre: String, _ traduction: String?) {
+            ouvrir(traduction: traduction)
+            onglet("Recherche")
+            guard toucher(a.searchFields.firstMatch, "champ de recherche", 20) else { return }
+            a.searchFields.firstMatch.typeText(mots)
+            toucher(bouton(titre), titre)
+        }
+        fiche("cavale\n", "Cavale, 2024", francais)
+        let traduire = a.buttons["Traduire en français"].firstMatch, texte = a.staticTexts[francais].firstMatch
+        guard present(traduire, "le bouton de traduction", 15) else { return }
+        photo("60-description-anglaise", apres: 1)
+        traduire.tap()
+        present(texte, "la description en français")
+        XCTAssertFalse(traduire.exists, "le bouton de traduction reste là")
+        photo("61-description-francaise", apres: 1)
+        retour()
+        toucher(bouton("Cavale, 2024"), "Cavale, de nouveau")
+        present(texte, "la description déjà traduite")
+        // Une description en français n’est jamais proposée à la traduction.
+        fiche("perihel\n", "Périhélie, 2025", francais)
+        attendre(3)
+        XCTAssertFalse(traduire.exists, "une description en français est proposée à la traduction")
+        // Le vrai traducteur d’Apple : absent d’un iPhone simulé, il ne doit rien casser.
+        fiche("cavale\n", "Cavale, 2024", nil)
+        photo("62-traducteur-apple", apres: 6)
+        XCTAssertTrue(a.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Two sisters", "Deux s")).firstMatch.exists, "la description a disparu")
     }
 
     /// Un programme déjà passé, sur une chaîne que le fournisseur garde sept jours.
@@ -999,10 +1031,10 @@ import XCTest
 
     // MARK: Son et luminosité
 
-    /// Reste appuyé, puis monte ou descend. Rend ce que montrait la jauge à la fin.
-    private func regler(_ x: Double, de: Double, a vers: Double, _ nom: String) -> Double? {
+    /// Monte ou descend, en restant d’abord appuyé ou d’un geste vif. Rend ce que montrait la jauge à la fin.
+    private func regler(_ x: Double, de: Double, a vers: Double, vif: Bool = false, _ nom: String) -> Double? {
         let r = Rafale()
-        point(x, de).press(forDuration: 1.8, thenDragTo: point(x, vers), withVelocity: 170, thenHoldForDuration: 1.6)
+        point(x, de).press(forDuration: vif ? 0.02 : 1.8, thenDragTo: point(x, vers), withVelocity: vif ? 700 : 170, thenHoldForDuration: 1.6)
         let l = r.finir(), couche = couchee
         for (i, p) in l.enumerated() { Self.ranger(p, "\(nom)-\(i + 1)") }
         let n = l.map { niveau($0, couche: couche) }
@@ -1033,7 +1065,7 @@ import XCTest
         return nil
     }
 
-    /// On reste appuyé sur l’image, puis on monte ou on descend : à droite le son, à gauche la luminosité. Le geste ne fait rien d’autre.
+    /// On monte ou on descend sur l’image : à droite le son, à gauche la luminosité. Le geste ne fait rien d’autre.
     func testDoigt() {
         XCUIDevice.shared.orientation = .portrait
         ouvrir(couche: false)
@@ -1055,12 +1087,17 @@ import XCTest
         XCTAssertLessThan(regler(0.15, de: 0.1, a: 0.5, "181-lumiere-debout") ?? 1, 0.03, "la luminosité ne baisse pas")
         rienDAutre("la luminosité, debout")
         sens(false, "après le geste")
-        // Remise en haut, elle ne gêne plus les photos.
-        XCTAssertGreaterThan(regler(0.15, de: 0.3, a: 0.03, "181-lumiere-debout-haut") ?? 0, 0.97, "la luminosité ne monte pas")
+        // Remise en haut, elle ne gêne plus les photos. Vers le haut, nul besoin de rester appuyé.
+        XCTAssertGreaterThan(regler(0.15, de: 0.3, a: 0.03, vif: true, "181-lumiere-debout-haut") ?? 0, 0.97, "la luminosité ne monte pas")
         tourner(debout: false)
         sansCommandes()
         XCTAssertLessThan(regler(0.85, de: 0.15, a: 0.95, "182-son-couche") ?? 1, 0.03, "le son ne baisse pas")
         rienDAutre("le son, couché")
+        // Sans rester appuyé, comme on le fait d’instinct.
+        XCTAssertGreaterThan(regler(0.85, de: 0.9, a: 0.1, vif: true, "182-son-couche-vif") ?? 0, 0.97, "le son ne monte pas d’un geste vif")
+        rienDAutre("le son, d’un geste vif")
+        XCTAssertLessThan(regler(0.15, de: 0.12, a: 0.92, vif: true, "183-lumiere-couche-vif") ?? 1, 0.03, "la luminosité ne baisse pas d’un geste vif")
+        rienDAutre("la luminosité, d’un geste vif")
         XCTAssertGreaterThan(regler(0.15, de: 0.9, a: 0.1, "183-lumiere-couche") ?? 0, 0.97, "la luminosité ne monte pas, couché")
         rienDAutre("la luminosité, couchée")
         commandes()
@@ -1068,8 +1105,8 @@ import XCTest
         // Par-dessus les commandes aussi, qui s’effacent le temps du geste.
         XCTAssertGreaterThan(regler(0.85, de: 0.62, a: 0.02, "184-son-commandes") ?? 0, 0.9, "le son ne monte pas devant les commandes")
         present(a.buttons["Fermer"].firstMatch, "les commandes au retour")
-        // Un glissé ordinaire change toujours de chaîne.
-        point(0.5, 0.66).press(forDuration: 0.05, thenDragTo: point(0.5, 0.2))
+        // Les chaînes ne changent plus qu’avec leurs boutons.
+        toucher(a.buttons["Chaîne suivante"].firstMatch, "chaîne suivante")
         commandes()
         present(a.staticTexts["DEUX"].firstMatch, "la chaîne suivante", 12)
         fermerLecteur()
@@ -1138,8 +1175,7 @@ import XCTest
     /// Debout, l’image se tire vers le bas : elle continue au-dessus des onglets pendant que l’on se promène. Ce que l’on relance revient en grand, et reste debout.
     func testReduire() {
         XCUIDevice.shared.orientation = .portrait
-        ouvrir(couche: false)
-        reglage("Toujours ouvrir en paysage", true)
+        ouvrir()
         onglet("Direct")
         toucher(bouton("Generales"), "catégorie", 20)
         attendre(2)
@@ -1200,7 +1236,7 @@ import XCTest
         XCTAssertTrue(barre.waitForNonExistence(timeout: 8), "la barre reste là")
         XCTAssertFalse(video.exists, "le lecteur s’est rouvert")
         photo("146-rangee-arretee", apres: 1)
-        // Plus rien n’est rangé : la vidéo suivante s’ouvre comme le veut le réglage.
+        // Plus rien n’est rangé : la vidéo suivante s’ouvre couchée, comme le robot l’a demandé.
         toucher(bouton("1, UNE"), "une chaîne, après l’arrêt")
         sens(true, "la chaîne d’après")
         fermerLecteur()
