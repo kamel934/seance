@@ -13,7 +13,7 @@
   {"partie": "vlc", "essais": "testVlcDirect testVlcFilm testVlcFormat testVlcSecours"},
   {"partie": "sous-ios26-vlc", "essais": "testVlcDirect testVlcFilm testVlcFormat testVlcSecours", "ios": "26"},
   {"partie": "demo", "essais": "test0M3u test2Connexion", "film": "test9Demo"},
-  {"partie": "recherche", "essais": "test2Connexion", "film": "testRecherche"},
-  {"partie": "sous-ios26-recherche", "essais": "test2Connexion", "film": "testRecherche", "ios": "26"},
+  {"partie": "recherche", "essais": "test2Connexion testDefiler", "film": "testRecherche"},
+  {"partie": "sous-ios26-recherche", "essais": "test2Connexion testDefiler", "film": "testRecherche", "ios": "26"},
   {"partie": "accueil", "essais": "test1MauvaisCodes test2Connexion test3Accueil test8Pages testRevoir"}
 ]

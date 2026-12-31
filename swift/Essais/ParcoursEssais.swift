@@ -566,6 +566,34 @@ import XCTest
         XCTAssertTrue(champ.waitForNonExistence(timeout: 4), "la recherche reste ouverte", line: ligne)
     }
 
+    /// Des gestes sans hâte : chaque rangée passe lentement au bord de l’écran. Une pile paresseuse aux rangées inégales y a déjà figé iOS 26.
+    private func parcourir(_ fois: Int) { for _ in 0..<fois { glisser(0.6, 0.45) } }
+
+    /// Les longues pages se parcourent jusqu’en bas sans se figer.
+    func testDefiler() {
+        ouvrir()
+        accueilPret()
+        let soir = a.buttons["Ce soir"].firstMatch
+        descendre(vers: soir)
+        if toucher(soir, "ce soir") {
+            attendre(4)
+            parcourir(7)
+            photo("180-ce-soir-bas")
+            retour()
+        }
+        parcourir(8)
+        photo("181-accueil-bas")
+        onglet("Direct")
+        toucher(bouton("Generales"), "catégorie", 20)
+        attendre(2)
+        bouton("Une").press(forDuration: 2)
+        guard toucher(a.buttons["Programme"].firstMatch, "programme") else { return }
+        attendre(3)
+        parcourir(6)
+        photo("182-programme-bas")
+        retour()
+    }
+
     /// La recherche s’ouvre avec son clavier. Ses résultats restent tant qu’on ne la ferme pas ; la fermer ramène là où l’on était, page ouverte comprise.
     func testRecherche() {
         ouvrir()
@@ -595,8 +623,11 @@ import XCTest
         photo("162-resultats")
         glisser(0.42, 0.27)
         XCTAssertTrue(clavier.waitForNonExistence(timeout: 8), "le clavier reste quand les résultats défilent")
+        parcourir(4)
         restent("mar", serie)
         photo("163-resultats-defiles")
+        for _ in 0..<2 { a.swipeDown(velocity: .fast) }
+        attendre(1)
         toucher(serie, "Les Marées")
         photo("164-fiche", apres: 3)
         retour()
@@ -606,10 +637,11 @@ import XCTest
         XCTAssertTrue(film.exists && film.isHittable, "la catégorie ouverte s’est perdue")
         photo("166-films")
 
-        // Une chaîne regardée, puis refermée.
+        // Rien n’est retenu de ce que l’on a cherché. Puis une chaîne, regardée et refermée.
         chercher("")
-        present(a.staticTexts["Dernières recherches"].firstMatch, "les dernières recherches")
-        photo("167-dernieres-recherches")
+        present(a.staticTexts["Que veux-tu regarder ?"].firstMatch, "une page vide")
+        XCTAssertFalse(bouton("mar").exists, "la recherche d’avant est encore là")
+        photo("167-rien-de-retenu")
         champ.typeText("hexa 4k")
         let chaine = bouton("HEXA, 4K")
         toucher(chaine, "une chaîne")
