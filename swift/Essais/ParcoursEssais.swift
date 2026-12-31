@@ -593,7 +593,8 @@ import XCTest
         chercher("mar")
         present(serie, "la série")
         photo("162-resultats")
-        glisser(0.42, 0.27)
+        // Sans élan : la série doit rester en vue.
+        glisser(0.42, 0.34, vitesse: 250, garder: 0.4)
         XCTAssertTrue(clavier.waitForNonExistence(timeout: 8), "le clavier reste quand les résultats défilent")
         restent("mar", serie)
         photo("163-resultats-defiles")
