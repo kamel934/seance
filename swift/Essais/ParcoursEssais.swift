@@ -1056,9 +1056,9 @@ import XCTest
         sansCommandes()
         let limite = Date().addingTimeInterval(20)
         var c = couverture, vues = [c], bonnes = 0
-        while bonnes < 3, Date() < limite {
+        while bonnes < 6, Date() < limite {
             bonnes = abs(c.largeur - voulue) <= 0.02 && c.hauteur >= 0.98 ? bonnes + 1 : 0
-            attendre(0.6)
+            attendre(0.2)
             c = couverture
             vues.append(c)
         }
@@ -1125,22 +1125,31 @@ import XCTest
 
     /// Les mêmes formats avec VLC, qui doit suivre quand l’écran tourne, et sans attendre l’image suivante.
     func testVlcFormat() {
+        // Le film ne dure que trois minutes, et reprend là où l’essai d’avant l’a laissé.
+        func auDebut() {
+            commandes()
+            toucherFrise(0.02)
+            attendre(3)
+        }
         XCUIDevice.shared.orientation = .portrait
         ouvrir(couche: false)
         film("dernier mer\n", "Le Dernier Méridien, 2026")
         sens(false, "le film")
         depart("le film", debout: true)
-        choisir("Format", "4:3")
+        auDebut()
+        choisir("Sous-titres", "Anglais")
+        choisir("Format", "4:3", garder: "195-vlc-menu")
         dit("Format", "4:3")
         couvre(Self.carreDebout, "195-vlc-debout")
         tourner(debout: false)
         couvre(Self.carre, "195-vlc-carre")
-        choisir("Format", "Étirer")
+        choisir("Format", "Étirer", garder: "195-vlc-menu-couche")
         couvre(1, "195-vlc-etirer")
         tourner(debout: true)
         couvre(1, "195-vlc-etirer-debout")
         choisir("Format", "Entière")
         couvre(1, "195-vlc-entiere-debout")
+        auDebut()
         tourner(debout: false)
         couvre(Self.large, "195-vlc-entiere")
         choisir("Format", "Remplir")

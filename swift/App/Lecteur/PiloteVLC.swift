@@ -18,8 +18,7 @@ final class PiloteVLC: Pilote {
     private var voulue = 1.0
     private var coupe = false
     /// Comment l’image se pose à sa place.
-    var format = Format.entiere { didSet { if format != oldValue { ajuster() } } }
-    private var imposees = ""
+    var format = Format.entiere { didSet { if format != oldValue { dessin.placer() } } }
     /// Une pause demandée avant même le départ tient toujours au moment de partir.
     private var veut = false
     /// La vidéo a démarré : position, vitesse et son ne se règlent qu’à partir de là.
@@ -60,7 +59,6 @@ final class PiloteVLC: Pilote {
         let l = VLCMediaPlayer(library: b), o = Oreille(self)
         (l.delegate, l.drawable, l.media, l.timeChangeUpdateInterval) = (o, dessin, m, 0.5)
         (lecteur, oreille, veut) = (l, o, true)
-        ajuster()
         Task {
             await partir()
             if o === oreille, veut { lecteur?.play() }
@@ -171,23 +169,7 @@ final class PiloteVLC: Pilote {
         ici = ms / 1000
         signaler(.temps(position: ici, charge: ici, duree: duree))
         dessin.placer()
-        #if DEBUG
-        tenirJournal()
-        #endif
     }
-    #if DEBUG
-    /// Où VLC pose l’image, et ce qu’iOS y montre : de quoi savoir, dans un essai où elle a la mauvaise forme, lequel s’est trompé.
-    private func tenirJournal() {
-        guard let f = ProcessInfo.processInfo.environment["VELVO_JOURNAL"], let h = FileHandle(forWritingAtPath: f) else { return }
-        for v in dessin.subviews.flatMap(\.subviews) {
-            guard let c = v.layer as? AVSampleBufferDisplayLayer else { continue }
-            let dedans = (c.sublayers ?? []).map { "\($0.frame)" }.joined(separator: " ")
-            let ligne = "VLC \(Date.now.formatted(.iso8601.time(includingFractionalSeconds: true))) format=\(format.rawValue) imposees=\(imposees) place=\(dessin.bounds.size) image=\(v.frame) \(c.videoGravity.rawValue) dedans=\(dedans)\n"
-            _ = try? h.seekToEnd()
-            try? h.write(contentsOf: Data(ligne.utf8))
-        }
-    }
-    #endif
     /// De 0 à 1.
     fileprivate func charge(_ v: Float) {
         if v >= 1 { recharge = true }
@@ -207,17 +189,6 @@ final class PiloteVLC: Pilote {
         signaler(.pistes(audio: decrire(l.audioTracks), sousTitres: decrire(l.textTracks)))
         if let v = l.videoTracks.first(where: \.isSelected)?.video, v.height > 0 { signaler(.images([], actuelle: CGSize(width: Double(v.width), height: Double(v.height)))) }
     }
-
-    /// Les proportions que VLC doit donner à l’image ; vide : les siennes. Pour l’étirer, ce sont celles de sa place.
-    private var proportions: String { format.proportions(dans: dessin.bounds.size).map { "\(Int($0.width)):\(Int($0.height))" } ?? "" }
-    private func ajuster() {
-        imposees = proportions
-        // Étirée au point près, elle laisserait un filet noir : mieux vaut qu’elle déborde un rien.
-        lecteur?.videoFitMode = format == .remplir || format == .etirer ? .larger : .smaller
-        lecteur?.videoAspectRatio = imposees
-    }
-    /// L’écran a tourné : la place n’a plus la même forme.
-    func revoirPlace() { if proportions != imposees { ajuster() } }
 
     var enPetit: Bool { dessin.enPetit }
     func rapetisser() { dessin.rapetisser() }
@@ -301,7 +272,7 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
     override func layoutSubviews() {
         super.layoutSubviews()
         for v in subviews { v.frame = bounds }
-        pilote?.revoirPlace()
+        placer()
     }
 
     private var hauteur: CGFloat = 0
@@ -309,12 +280,17 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
         hauteur = h
         UIView.animate(withDuration: 0.25) { self.placer() }
     }
-    /// VLC refait ses vues à chaque vidéo : l’image, et les sous-titres posés dessus.
+    /// VLC refait ses vues à chaque vidéo : l’image, toujours entière, et les sous-titres posés dessus.
     func placer() {
-        for v in subviews.flatMap(\.subviews) {
-            // La place qu’il donne à l’image a déjà la bonne forme : elle la remplit. De lui-même, iOS y garderait un moment les proportions d’avant.
-            if let c = v.layer as? AVSampleBufferDisplayLayer, c.videoGravity != .resize { c.videoGravity = .resize }
-            if String(describing: type(of: v)).contains("Subpicture") { v.transform = CGAffineTransform(translationX: 0, y: -hauteur) }
+        let vues = subviews.flatMap(\.subviews), place = bounds.size
+        let image = vues.first { $0.layer is AVSampleBufferDisplayLayer }?.frame.size ?? .zero
+        // Le format étire ce que VLC a dessiné. Lui demander d’autres proportions en cours de route ferait clignoter l’image : iOS en montre encore une sur deux avec celles d’avant.
+        let e = (pilote?.format ?? .entiere).echelle(image: image, place: place)
+        layer.sublayerTransform = CATransform3DMakeScale(e.width, e.height, 1)
+        // Les sous-titres, eux, gardent leur forme.
+        for v in vues where String(describing: type(of: v)).contains("Subpicture") {
+            (v.bounds.size, v.center) = (place, CGPoint(x: place.width / 2, y: place.height / 2))
+            v.transform = CGAffineTransform(translationX: 0, y: -hauteur / e.height).scaledBy(x: 1 / e.width, y: 1 / e.height)
         }
     }
 

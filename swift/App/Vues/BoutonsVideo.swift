@@ -89,8 +89,8 @@ struct BoutonsVideo: View, Equatable {
         guard l.seance.media != nil, !l.seance.surTele else { return nil }
         return Choix(nom: "Format", valeur: l.format.nom) {
             [
-                groupe([ligne(.entiere, l), ligne(.remplir, l, "Sans bandes noires, bords coupés"), ligne(.etirer, l, "Sans bandes noires, image déformée")]),
-                groupe([ligne(.large, l, "Si les visages sont trop fins"), ligne(.carre, l, "Si les visages sont trop larges")]),
+                groupe([ligne(.entiere, l), ligne(.remplir, l, "Les bords sont coupés"), ligne(.etirer, l, "L’image est déformée")]),
+                groupe([ligne(.large, l, "Si tout paraît trop fin"), ligne(.carre, l, "Si tout paraît trop large")]),
             ]
         }
     }
