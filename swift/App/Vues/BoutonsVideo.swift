@@ -88,10 +88,9 @@ struct BoutonsVideo: View, Equatable {
         // Par AirPlay, c’est la télé qui pose l’image.
         guard l.seance.media != nil, !l.seance.surTele else { return nil }
         return Choix(nom: "Format", valeur: l.format.nom) {
-            func choix(_ f: Format, _ detail: String? = nil) -> UIMenuElement { ligne(f.nom, l.format == f, detail) { withAnimation(.smooth(duration: 0.3)) { l.format = f } } }
-            return [
-                groupe([choix(.entiere), choix(.remplir, "Sans bandes noires, bords coupés"), choix(.etirer, "Sans bandes noires, image déformée")]),
-                groupe([choix(.large, "Si les visages sont trop fins"), choix(.carre, "Si les visages sont trop larges")]),
+            [
+                groupe([ligne(.entiere, l), ligne(.remplir, l, "Sans bandes noires, bords coupés"), ligne(.etirer, l, "Sans bandes noires, image déformée")]),
+                groupe([ligne(.large, l, "Si les visages sont trop fins"), ligne(.carre, l, "Si les visages sont trop larges")]),
             ]
         }
     }
@@ -127,6 +126,7 @@ private func proposees(_ l: [Piste], _ voulue: String?) -> [(code: String, nom: 
 private func ligne(_ titre: String, _ mise: Bool, _ detail: String? = nil, _ faire: @escaping () -> Void) -> UIMenuElement {
     UIAction(title: titre, subtitle: detail?.isEmpty == true ? nil : detail, state: mise ? .on : .off) { _ in faire() }
 }
+private func ligne(_ f: Format, _ l: Lecture, _ detail: String? = nil) -> UIMenuElement { ligne(f.nom, l.format == f, detail) { withAnimation(.smooth(duration: 0.3)) { l.format = f } } }
 private func groupe(_ l: [UIMenuElement], _ titre: String = "") -> UIMenuElement { UIMenu(title: titre, options: .displayInline, children: l) }
 
 private struct Choix {
