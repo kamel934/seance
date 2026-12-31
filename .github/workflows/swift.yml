@@ -1,8 +1,8 @@
-# Vérifie le cœur et l’appli Swift à chaque envoi sur la branche swift.
+# Vérifie le cœur et l’appli Swift à chaque envoi sur la branche swift, ou sur une branche d’essai pour ne pas interrompre la série en cours.
 name: Swift
 on:
   push:
-    branches: [swift]
+    branches: [swift, "essai-*"]
 permissions:
   contents: read
 # Un nouvel envoi remplace la compilation en cours.
