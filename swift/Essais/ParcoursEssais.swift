@@ -557,6 +557,91 @@ import XCTest
         }
     }
 
+    /// La croix, à droite du champ, ferme la recherche et ramène là où l’on était.
+    private func quitterRecherche(vers nom: String, ligne: UInt = #line) {
+        let champ = a.searchFields.firstMatch
+        guard present(champ, "le champ de recherche", ligne: ligne) else { return }
+        champ.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: 36, dy: 0)).tap()
+        present(a.tabBars.buttons.matching(NSPredicate(format: "label == %@ AND selected == true", nom)).firstMatch, "le retour à \(nom)", ligne: ligne)
+        XCTAssertTrue(champ.waitForNonExistence(timeout: 4), "la recherche reste ouverte", line: ligne)
+    }
+
+    /// La recherche s’ouvre avec son clavier. Ses résultats restent tant qu’on ne la ferme pas ; la fermer ramène là où l’on était, page ouverte comprise.
+    func testRecherche() {
+        ouvrir()
+        accueilPret()
+        let champ = a.searchFields.firstMatch, clavier = a.keyboards.firstMatch
+        func chercher(_ mots: String, ligne: UInt = #line) {
+            onglet("Recherche")
+            present(clavier, "le clavier, dès l’arrivée", 12, ligne: ligne)
+            attendre(1)
+            if !mots.isEmpty { champ.typeText(mots) }
+        }
+        func restent(_ mots: String, _ e: XCUIElement, ligne: UInt = #line) {
+            present(e, "les résultats de « \(mots) »", ligne: ligne)
+            XCTAssertEqual(champ.value as? String, mots, "la recherche s’est effacée", line: ligne)
+        }
+        chercher("")
+        photo("160-recherche")
+        quitterRecherche(vers: "Accueil")
+        photo("161-accueil")
+
+        // Depuis une catégorie ouverte : les résultats défilent, une fiche s’ouvre et se referme, et la recherche est toujours là.
+        onglet("Films")
+        let film = bouton("Rue des Lampions"), serie = bouton("Les Marées, 2026")
+        guard toucher(bouton("En 4K"), "catégorie de films", 20), present(film, "un film") else { return }
+        chercher("mar")
+        present(serie, "la série")
+        photo("162-resultats")
+        glisser(0.42, 0.27)
+        XCTAssertTrue(clavier.waitForNonExistence(timeout: 8), "le clavier reste quand les résultats défilent")
+        restent("mar", serie)
+        photo("163-resultats-defiles")
+        toucher(serie, "Les Marées")
+        photo("164-fiche", apres: 3)
+        retour()
+        restent("mar", serie)
+        photo("165-retour-aux-resultats")
+        quitterRecherche(vers: "Films")
+        XCTAssertTrue(film.exists && film.isHittable, "la catégorie ouverte s’est perdue")
+        photo("166-films")
+
+        // Une chaîne regardée, puis refermée.
+        chercher("")
+        present(a.staticTexts["Dernières recherches"].firstMatch, "les dernières recherches")
+        photo("167-dernieres-recherches")
+        champ.typeText("hexa 4k")
+        let chaine = bouton("HEXA, 4K")
+        toucher(chaine, "une chaîne")
+        attendre(5)
+        fermerLecteur()
+        restent("hexa 4k", chaine)
+        photo("168-apres-la-chaine")
+        quitterRecherche(vers: "Films")
+
+        // Une catégorie choisie ici s’ouvre dans son onglet : c’est là que l’on revient ensuite.
+        chercher("generales\n")
+        toucher(bouton("Generales"), "une catégorie")
+        let regle = a.descendants(matching: .any)["regle"].firstMatch
+        present(regle, "la liste des chaînes", 12)
+        photo("169-categorie")
+        onglet("Recherche")
+        photo("170-recherche-retrouvee", apres: 2)
+        quitterRecherche(vers: "Direct")
+        XCTAssertTrue(regle.exists, "la catégorie ouverte s’est perdue")
+        photo("171-direct")
+
+        // Une fiche ouverte depuis la recherche attend que l’on y revienne, sans clavier devant.
+        chercher("mar\n")
+        toucher(serie, "Les Marées")
+        photo("172-fiche", apres: 3)
+        onglet("Films")
+        photo("173-films")
+        onglet("Recherche")
+        photo("174-fiche-retrouvee", apres: 3)
+        XCTAssertFalse(clavier.exists, "le clavier s’ouvre devant la fiche")
+    }
+
     func test7Film() {
         ouvrir()
         onglet("Recherche")
@@ -1357,6 +1442,7 @@ import XCTest
         photo("142-rangee-films", apres: 2)
         onglet("Recherche")
         photo("143-rangee-recherche", apres: 2)
+        quitterRecherche(vers: "Films")
         onglet("Accueil")
         toucher(a.buttons["Réglages"].firstMatch, "réglages", 20)
         attendre(1)

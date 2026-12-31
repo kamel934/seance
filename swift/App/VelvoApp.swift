@@ -188,6 +188,8 @@ struct Onglets: View {
             Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Recherche().modifier(PlaceEnBas()) } }
         }
         .tabBarMinimizeBehavior(.never)
+        // La recherche s’ouvre avec son clavier, et la fermer ramène à l’onglet d’où l’on venait.
+        .tabViewSearchActivation(.searchTabSelection)
         .modifier(BarreTele())
     }
 
