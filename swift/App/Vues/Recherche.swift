@@ -18,10 +18,11 @@ struct Recherche: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 22) {
+            // Pas de pile paresseuse : quelques rangées très inégales, et iOS 26 se fige quand la première quitte l’écran.
+            VStack(alignment: .leading, spacing: 22) {
                 if net.isEmpty { accueil } else if let r { if r.vide { rien(r.pour).padding(.top, 100) } else { resultats(r) } }
             }
-            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.immediately).background(Teinte.fond)
         .navigationTitle("Recherche").toolbarTitleDisplayMode(.inlineLarge)
