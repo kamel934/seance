@@ -16,7 +16,9 @@ final class PiloteVLC: Pilote {
     private var depart = 0.0
     private var voulue = 1.0
     private var coupe = false
-    private var plein = false
+    /// Comment l’image se pose à sa place.
+    var format = Format.entiere { didSet { if format != oldValue { ajuster() } } }
+    private var imposees = ""
     /// Une pause demandée avant même le départ tient toujours au moment de partir.
     private var veut = false
     /// La vidéo a démarré : position, vitesse et son ne se règlent qu’à partir de là.
@@ -189,12 +191,16 @@ final class PiloteVLC: Pilote {
         if let v = l.videoTracks.first(where: \.isSelected)?.video, v.height > 0 { signaler(.images([], actuelle: CGSize(width: Double(v.width), height: Double(v.height)))) }
     }
 
-    func remplir(_ oui: Bool) {
-        if oui == plein { return }
-        plein = oui
-        ajuster()
+    /// Les proportions que VLC doit donner à l’image ; vide : les siennes. Pour l’étirer, ce sont celles de sa place.
+    private var proportions: String { format.proportions(dans: dessin.bounds.size).map { "\(Int($0.width)):\(Int($0.height))" } ?? "" }
+    private func ajuster() {
+        imposees = proportions
+        // Étirée au point près, elle laisserait un filet noir : mieux vaut qu’elle déborde un rien.
+        lecteur?.videoFitMode = format == .remplir || format == .etirer ? .larger : .smaller
+        lecteur?.videoAspectRatio = imposees
     }
-    private func ajuster() { lecteur?.videoFitMode = plein ? .larger : .smaller }
+    /// L’écran a tourné : la place n’a plus la même forme.
+    func revoirPlace() { if proportions != imposees { ajuster() } }
 
     var enPetit: Bool { dessin.enPetit }
     func rapetisser() { dessin.rapetisser() }
@@ -278,6 +284,7 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
     override func layoutSubviews() {
         super.layoutSubviews()
         for v in subviews { v.frame = bounds }
+        pilote?.revoirPlace()
     }
 
     private var hauteur: CGFloat = 0
@@ -329,7 +336,7 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
 
 struct VueVLC: UIViewRepresentable {
     let pilote: PiloteVLC
-    var remplir: Bool
+    var format: Format
     var arrondi: CGFloat = 0
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
@@ -341,7 +348,7 @@ struct VueVLC: UIViewRepresentable {
             pilote.dessin.frame = v.bounds
             v.addSubview(pilote.dessin)
         }
-        pilote.remplir(remplir)
+        pilote.format = format
         context.animate { v.arrondirAGauche(arrondi) }
     }
 }
@@ -372,7 +379,7 @@ final class PiloteVLC: Pilote {
 }
 struct VueVLC: View {
     let pilote: PiloteVLC
-    var remplir: Bool
+    var format: Format
     var arrondi: CGFloat = 0
     var body: some View { Color.black }
 }

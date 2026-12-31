@@ -32,6 +32,8 @@ import VelvoCoeur
     var langues = Preferences.languesDeDepart { didSet { garder() } }
     /// Les pistes choisies à la main, par chaîne, film ou série.
     var languesChoisies: [String: Langues] = [:] { didSet { garder() } }
+    /// Le format de l’image, par chaîne, film ou série ; absent : entière.
+    var formats: [String: Format] = [:] { didSet { garder() } }
     /// Ce que l’on a appris des fournisseurs.
     var hls = HabitudesHls() { didSet { if hls != oldValue { garder() } } }
     /// Source affichée ; `nil` : toutes.
@@ -45,7 +47,7 @@ import VelvoCoeur
         var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, ecartes: [Genre: Set<String>]?, maisons: [Genre: String]?
         var presentations: [Genre: Presentation]?, enPaysage: Bool?, arrierePlan: Bool?
         var avancements: Avancements?, versions: [String: String]?, recherches: [String]?, derniereChaine: String?, tri: Tri?, groupe: Groupe?
-        var langues: Langues?, languesChoisies: [String: Langues]?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
+        var langues: Langues?, languesChoisies: [String: Langues]?, formats: [String: Format]?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
     }
     @ObservationIgnored private var attente: Task<Void, Never>?
     @ObservationIgnored private var pret = false
@@ -62,7 +64,7 @@ import VelvoCoeur
             (ecartes, maisons, avancements, versions) = (c.ecartes ?? [:], c.maisons ?? [:], c.avancements ?? [:], c.versions ?? [:])
             (presentations, enPaysage, arrierePlan) = (c.presentations ?? [:], c.enPaysage ?? true, c.arrierePlan ?? false)
             (recherches, derniereChaine, tri, groupe) = (c.recherches ?? [], c.derniereChaine, c.tri ?? .ajout, c.groupe)
-            (langues, languesChoisies) = (c.langues ?? langues, c.languesChoisies ?? [:])
+            (langues, languesChoisies, formats) = (c.langues ?? langues, c.languesChoisies ?? [:], c.formats ?? [:])
             (hls, source, rappels, suivis) = (c.hls ?? HabitudesHls(), c.source, c.rappels ?? [], c.suivis ?? [:])
         }
         pret = true
@@ -79,7 +81,7 @@ import VelvoCoeur
 
     /// Tout de suite : l’appli part en arrière-plan.
     func ecrire() {
-        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, presentations: presentations, enPaysage: enPaysage, arrierePlan: arrierePlan, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, langues: langues, languesChoisies: languesChoisies, hls: hls, source: source, rappels: rappels, suivis: suivis)
+        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, presentations: presentations, enPaysage: enPaysage, arrierePlan: arrierePlan, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, langues: langues, languesChoisies: languesChoisies, formats: formats, hls: hls, source: source, rappels: rappels, suivis: suivis)
         try? JSONEncoder().encode(c).write(to: Self.fichier, options: .atomic)
     }
 
@@ -110,7 +112,7 @@ import VelvoCoeur
         (maListe, chainesFavorites, epinglees, masquees, ecartes, maisons) = ([], [], [], [], [:], [:])
         (presentations, enPaysage, arrierePlan) = ([:], true, false)
         (avancements, versions, recherches, derniereChaine, tri, groupe) = ([:], [:], [], nil, .ajout, nil)
-        (langues, languesChoisies) = (Self.languesDeDepart, [:])
+        (langues, languesChoisies, formats) = (Self.languesDeDepart, [:], [:])
         (hls, source, rappels, suivis) = (HabitudesHls(), nil, [], [:])
     }
     func oublierReprise(_ r: Repere) { avancements = avancements.filter { $0.value.repere.genre != r.genre || $0.value.repere.id != r.id } }

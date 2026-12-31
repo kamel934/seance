@@ -1029,6 +1029,118 @@ import XCTest
         fermerLecteur()
     }
 
+    // MARK: Format de l’image
+
+    /// La part de sa place que l’image couvre, commandes cachées : autour, tout est noir.
+    private var couverture: (largeur: Double, hauteur: Double) {
+        guard let g = XCUIScreen.main.screenshot().image.cgImage else { return (0, 0) }
+        let couche = couchee, k = CGFloat(g.width) / min(a.frame.width, a.frame.height), n = 200
+        // Couché, la photo reste rangée debout.
+        let place = couche ? CGRect(x: 0, y: 0, width: g.width, height: g.height) : video.frame.applying(CGAffineTransform(scaleX: k, y: k))
+        guard let m = g.cropping(to: place) else { return (0, 0) }
+        var p = [UInt8](repeating: 0, count: n * n * 4)
+        p.withUnsafeMutableBytes { o in
+            let c = CGContext(data: o.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            c?.draw(m, in: CGRect(x: 0, y: 0, width: n, height: n))
+        }
+        let vives = (0..<n * n).filter { i in p[(i * 4)..<(i * 4 + 3)].contains { $0 > 20 } }
+        func part(_ l: [Int]) -> Double {
+            guard let debut = l.min(), let fin = l.max() else { return 0 }
+            return Double(fin - debut + 1) / Double(n)
+        }
+        let x = part(vives.map { $0 % n }), y = part(vives.map { $0 / n })
+        return couche ? (y, x) : (x, y)
+    }
+    /// L’image finit par couvrir cette part de la largeur, et toute la hauteur.
+    private func couvre(_ voulue: Double, _ nom: String, ligne: UInt = #line) {
+        sansCommandes()
+        let limite = Date().addingTimeInterval(15)
+        var c = couverture
+        while abs(c.largeur - voulue) > 0.02 || c.hauteur < 0.98, Date() < limite {
+            attendre(0.5)
+            c = couverture
+        }
+        print("MESURE \(nom) : \(c.largeur) sur \(c.hauteur)")
+        photo(nom, apres: 0.3)
+        XCTAssertEqual(c.largeur, voulue, accuracy: 0.02, "\(nom) : la largeur de l’image", line: ligne)
+        XCTAssertGreaterThanOrEqual(c.hauteur, 0.98, "\(nom) : la hauteur de l’image", line: ligne)
+    }
+
+    /// Chaque format montre ce qu’il annonce, avec le lecteur de l’iPhone puis avec VLC ; et chaque chaîne retient le sien.
+    func testFormat() {
+        // Couché, l’écran fait 956 sur 440 : une image 16/9 en couvre 82 %, une 4/3 61 %. Debout, sa place est en 16/9.
+        let (large, carre, carreDebout) = (0.818, 0.614, 0.75)
+        XCUIDevice.shared.orientation = .portrait
+        ouvrir()
+        onglet("Direct")
+        toucher(bouton("Generales"), "catégorie", 20)
+        attendre(2)
+        toucher(bouton("1, UNE"), "chaîne")
+        depart("la chaîne")
+        // À la seconde chance, elle garde le format du premier essai.
+        choisir("Format", "Entière", garder: "190-menu-format")
+        couvre(large, "191-direct-entiere")
+        choisir("Format", "Étirer")
+        dit("Format", "Étirer")
+        couvre(1, "191-direct-etirer")
+        choisir("Format", "Remplir")
+        dit("Format", "Remplir")
+        couvre(1, "191-direct-remplir")
+        choisir("Format", "4:3")
+        dit("Format", "4:3")
+        couvre(carre, "191-direct-carre")
+        // Deux doigts, ou les flèches, remplissent l’écran puis rendent à l’image le format qu’elle avait.
+        video.pinch(withScale: 2, velocity: 2)
+        couvre(1, "192-deux-doigts-ecartes")
+        video.pinch(withScale: 0.5, velocity: -2)
+        couvre(carre, "192-deux-doigts-serres")
+        commandes()
+        toucher(a.buttons["Remplir l’écran"].firstMatch, "remplir l’écran")
+        dit("Format", "Remplir")
+        couvre(1, "192-fleches-remplir")
+        commandes()
+        toucher(a.buttons["Image entière"].firstMatch, "image entière")
+        dit("Format", "4:3")
+        // La chaîne d’à côté n’a rien demandé.
+        toucher(a.buttons["Chaîne suivante"].firstMatch, "chaîne suivante")
+        dit("Format", "Entière")
+        couvre(large, "193-autre-chaine")
+        fermerLecteur()
+
+        // L’appli relancée n’a rien oublié.
+        ouvrir(couche: false)
+        onglet("Direct")
+        if !bouton("1, UNE").waitForExistence(timeout: 3) { toucher(bouton("Generales"), "catégorie", 20) }
+        attendre(2)
+        toucher(bouton("1, UNE"), "chaîne")
+        sens(false, "la chaîne")
+        depart("la chaîne, debout", debout: true)
+        dit("Format", "4:3")
+        couvre(carreDebout, "194-direct-debout")
+        fermerLecteur()
+
+        // Avec VLC, qui doit suivre quand l’écran tourne.
+        film("dernier mer\n", "Le Dernier Méridien, 2026")
+        sens(false, "le film")
+        depart("le film", debout: true)
+        choisir("Format", "4:3")
+        dit("Format", "4:3")
+        couvre(carreDebout, "195-vlc-debout")
+        tourner(debout: false)
+        couvre(carre, "195-vlc-carre")
+        choisir("Format", "Étirer")
+        couvre(1, "195-vlc-etirer")
+        tourner(debout: true)
+        couvre(1, "195-vlc-etirer-debout")
+        choisir("Format", "Entière")
+        couvre(1, "195-vlc-entiere-debout")
+        tourner(debout: false)
+        couvre(large, "195-vlc-entiere")
+        choisir("Format", "Remplir")
+        couvre(1, "195-vlc-remplir")
+        fermerLecteur()
+    }
+
     // MARK: Son et luminosité
 
     /// Monte ou descend, en restant d’abord appuyé ou d’un geste vif. Rend ce que montrait la jauge à la fin.

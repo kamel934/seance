@@ -440,20 +440,25 @@ extension UIView {
 /// L’image du lecteur de l’iPhone.
 struct VueApple: UIViewRepresentable {
     let pilote: PiloteApple
-    var remplir: Bool
+    var format: Format
     var arrondi: CGFloat = 0
     /// Elle attend que le lecteur soit en place.
     var accrochee = true
 
     final class Vue: UIView {
         var calque: AVPlayerLayer?
+        var format = Format.entiere
         override func layoutSubviews() {
             super.layoutSubviews()
             // Quand l’écran tourne, l’image l’accompagne ; sinon elle prend sa place d’un coup.
-            let duree = UIView.inheritedAnimationDuration
+            poser(UIView.inheritedAnimationDuration)
+        }
+        func poser(_ duree: Double) {
+            let p = bounds.isEmpty ? nil : format.proportions(dans: bounds.size)
             CATransaction.begin()
             if duree > 0 { CATransaction.setAnimationDuration(duree) } else { CATransaction.setDisableActions(true) }
-            calque?.frame = bounds
+            calque?.videoGravity = p != nil ? .resize : format == .remplir ? .resizeAspectFill : .resizeAspect
+            calque?.frame = p.map { AVMakeRect(aspectRatio: $0, insideRect: bounds) } ?? bounds
             CATransaction.commit()
         }
     }
@@ -469,7 +474,10 @@ struct VueApple: UIViewRepresentable {
         case (false, true): pilote.calque.removeFromSuperlayer()
         default: break
         }
-        pilote.calque.videoGravity = remplir ? .resizeAspectFill : .resizeAspect
+        if v.format != format {
+            v.format = format
+            v.poser(context.transaction.animation == nil ? 0 : 0.3)
+        }
         v.setNeedsLayout()
         context.animate { v.arrondirAGauche(arrondi) }
     }

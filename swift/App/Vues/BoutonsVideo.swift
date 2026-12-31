@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import VelvoCoeur
 
-/// Langue, sous-titres, image, version, vitesse : un bouton chacun, qui dit ce qui est mis et ouvre un petit menu. Là où il n’y a rien à choisir, pas de bouton.
+/// Langue, sous-titres, image, format, version, vitesse : un bouton chacun, qui dit ce qui est mis et ouvre un petit menu. Là où il n’y a rien à choisir, pas de bouton.
 struct BoutonsVideo: View, Equatable {
     /// Des tuiles sous l’image ; couché, des capsules posées dessus.
     let debout: Bool
@@ -14,7 +14,7 @@ struct BoutonsVideo: View, Equatable {
     nonisolated static func == (a: Self, b: Self) -> Bool { a.debout == b.debout }
 
     var body: some View {
-        let l = [langue, sousTitres, image, version, vitesse]
+        let l = [langue, sousTitres, image, format, version, vitesse]
         if l.contains(where: { $0 != nil }) {
             Group {
                 if debout { rangee(l).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, bord).padding(.bottom, 12) } else {
@@ -30,7 +30,7 @@ struct BoutonsVideo: View, Equatable {
     }
 
     /// Un par un, sans `ForEach` : pendant que les commandes apparaissent, SwiftUI mesure cette rangée depuis un autre fil que le principal. Y composer une liste arrêtait l’appli.
-    private func rangee(_ l: [Choix?]) -> some View { GlassEffectContainer(spacing: 8) { HStack(spacing: 8) { bouton(l[0]); bouton(l[1]); bouton(l[2]); bouton(l[3]); bouton(l[4]) } } }
+    private func rangee(_ l: [Choix?]) -> some View { GlassEffectContainer(spacing: 8) { HStack(spacing: 8) { bouton(l[0]); bouton(l[1]); bouton(l[2]); bouton(l[3]); bouton(l[4]); bouton(l[5]) } } }
     @ViewBuilder private func bouton(_ c: Choix?) -> some View { if let c { BoutonMenu(c: c, debout: debout) } }
 
     // MARK: Ce que l’on peut choisir
@@ -80,6 +80,19 @@ struct BoutonsVideo: View, Equatable {
                 ], "Lecteur"))
             }
             return l
+        }
+    }
+
+    private var format: Choix? {
+        let l = modele.lecture
+        // Par AirPlay, c’est la télé qui pose l’image.
+        guard l.seance.media != nil, !l.seance.surTele else { return nil }
+        return Choix(nom: "Format", valeur: l.format.nom) {
+            func choix(_ f: Format, _ detail: String? = nil) -> UIMenuElement { ligne(f.nom, l.format == f, detail) { withAnimation(.smooth(duration: 0.3)) { l.format = f } } }
+            return [
+                groupe([choix(.entiere), choix(.remplir, "Sans bandes noires, bords coupés"), choix(.etirer, "Sans bandes noires, image déformée")]),
+                groupe([choix(.large, "Si les visages sont trop fins"), choix(.carre, "Si les visages sont trop larges")]),
+            ]
         }
     }
 

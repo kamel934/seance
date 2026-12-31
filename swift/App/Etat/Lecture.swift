@@ -300,6 +300,27 @@ import VelvoCoeur
         }
     }
 
+    // MARK: Format de l’image
+
+    /// Ce à quoi il tient : la chaîne, même pour une émission à revoir ; le film ; ou toute la série.
+    private var cleFormat: String? {
+        guard let m = seance.media else { return nil }
+        guard m.genre == .rejeu, let fin = m.cle.lastIndex(of: "@") else { return m.cleOeuvre }
+        return "direct:" + m.cle[..<fin].dropFirst("rejeu:".count)
+    }
+    var format: Format {
+        get { cleFormat.flatMap { modele.prefs.formats[$0] } ?? .entiere }
+        set { if let c = cleFormat { modele.prefs.formats[c] = newValue == .entiere ? nil : newValue } }
+    }
+    /// Celui d’avant, sur cette même vidéo.
+    @ObservationIgnored private var avantDeRemplir: (cle: String, format: Format)?
+    /// Les deux flèches ou deux doigts : l’écran rempli, puis l’image comme elle était. Une chaîne remise d’aplomb le reste.
+    func remplir(_ oui: Bool) {
+        guard let c = cleFormat, oui != (format == .remplir) else { return }
+        if oui { avantDeRemplir = (c, format) }
+        format = oui ? .remplir : avantDeRemplir.flatMap { $0.cle == c ? $0.format : nil } ?? .entiere
+    }
+
     // MARK: Langues
 
     /// Pour toutes les vidéos, celle-ci comprise : ce que l’on y avait choisi à la main s’efface.

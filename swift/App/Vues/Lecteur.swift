@@ -15,7 +15,6 @@ struct Lecteur: View {
     @Environment(Modele.self) private var modele
     @State private var visibles = true
     @State private var attente: Task<Void, Never>?
-    @State private var remplir = false
     /// Couché, la liste des chaînes couvre un bord de l’image. Debout, elle est dessous et ne gêne rien.
     @State private var chaines = false
     @State private var televiseurs = false
@@ -133,7 +132,7 @@ struct Lecteur: View {
         let l = modele.lecture, s = l.seance, petit = l.enBas, bords: Edge.Set = debout ? [] : .all
         let volet = chaines && !debout, vues = niveaux.genre == nil ? Double(max(0, 1 - p * 5)) : 0
         return ZStack {
-            Group { if s.essai?.moteur == .vlc { VueVLC(pilote: l.vlc, remplir: remplir && !debout, arrondi: arrondi) } else { VueApple(pilote: l.apple, remplir: remplir && !debout, arrondi: arrondi, accrochee: l.arrivee != .monte) } }.ignoresSafeArea(edges: bords)
+            Group { if s.essai?.moteur == .vlc { VueVLC(pilote: l.vlc, format: l.format, arrondi: arrondi) } else { VueApple(pilote: l.apple, format: l.format, arrondi: arrondi, accrochee: l.arrivee != .monte) } }.ignoresSafeArea(edges: bords)
             if s.surTele { surAirPlay.ignoresSafeArea(edges: bords) }
             if !petit {
                 gestes.ignoresSafeArea(edges: bords)
@@ -143,7 +142,7 @@ struct Lecteur: View {
             }
             // Rangée en bas, le compte à rebours continue sans se montrer.
             if s.phase == .fin, let r = s.media?.suivant, !sansSuite { Suivant(r: r, debout: debout) { l.passerAuSuivant() } arreter: { withAnimation { sansSuite = true } }.opacity(petit ? 0 : 1).accessibilityHidden(petit) }
-            if !petit, !volet, visibles || s.phase == .panne { Commandes(debout: debout, chaines: $chaines, televiseurs: $televiseurs, glisse: $glisse, remplir: $remplir, toucher: retarder).opacity(vues).transition(.opacity) }
+            if !petit, !volet, visibles || s.phase == .panne { Commandes(debout: debout, chaines: $chaines, televiseurs: $televiseurs, glisse: $glisse, toucher: retarder).opacity(vues).transition(.opacity) }
             if volet { voletChaines }
             if let g = niveaux.genre { Jauge(niveaux: niveaux, genre: g).frame(maxHeight: .infinity, alignment: .top).padding(.top, debout ? 14 : 20).allowsHitTesting(false).transition(.opacity) }
             if l.sEnVa { Color.black.ignoresSafeArea() }
@@ -268,7 +267,7 @@ struct Lecteur: View {
                     case let .second(t): if saut != nil { sauter(t.location.x, g.size.width) } else { basculer() }
                     }
                 })
-                .simultaneousGesture(MagnifyGesture().onChanged { _ in if niveaux.ceder() { l.tiree = false } }.onEnded { v in if l.couche, !l.tiree { withAnimation(.smooth(duration: 0.3)) { remplir = v.magnification > 1 } } })
+                .simultaneousGesture(MagnifyGesture().onChanged { _ in if niveaux.ceder() { l.tiree = false } }.onEnded { v in if l.couche, !l.tiree { withAnimation(.smooth(duration: 0.3)) { l.remplir(v.magnification > 1) } } })
                 .simultaneousGesture(regler(g.size))
         }
         .accessibilityElement().accessibilityLabel("Vidéo").accessibilityHint("Affiche ou masque les commandes").accessibilityAddTraits(.isButton).accessibilityAction { basculer() }.accessibilityIdentifier("video")
@@ -358,7 +357,6 @@ private struct Commandes: View {
     @Binding var chaines: Bool
     @Binding var televiseurs: Bool
     @Binding var glisse: Double?
-    @Binding var remplir: Bool
     let toucher: () -> Void
     @Environment(Modele.self) private var modele
 
@@ -384,7 +382,7 @@ private struct Commandes: View {
     }
 
     private var haut: some View {
-        let l = modele.lecture, s = l.seance
+        let l = modele.lecture, s = l.seance, rempli = l.format == .remplir
         return HStack(spacing: 14) {
             bouton("xmark", "Fermer") { l.fermer() }
             if debout { bouton("chevron.down", "Ranger en bas") { l.reduire() } }
@@ -400,7 +398,7 @@ private struct Commandes: View {
                     if s.phase == .lecture { bouton("pip.enter", "Petite fenêtre") { l.rapetisser() } }
                     if !debout {
                         bouton("rectangle.portrait.rotate", "Passer en portrait") { l.tourner() }
-                        bouton(remplir ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", remplir ? "Image entière" : "Remplir l’écran") { withAnimation(.smooth(duration: 0.3)) { remplir.toggle() }; toucher() }
+                        bouton(rempli ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", rempli ? "Image entière" : "Remplir l’écran") { withAnimation(.smooth(duration: 0.3)) { l.remplir(!rempli) }; toucher() }
                     }
                     bouton("airplay.video", "Sur la télé") { televiseurs = true }
                 }
