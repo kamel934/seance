@@ -19,14 +19,13 @@ struct Recherche: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                if net.isEmpty { recentes } else if let r { if r.vide { rien(r.pour).padding(.top, 100) } else { resultats(r) } }
+                if net.isEmpty { accueil } else if let r { if r.vide { rien(r.pour).padding(.top, 100) } else { resultats(r) } }
             }
             .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.immediately).background(Teinte.fond)
         .navigationTitle("Recherche").toolbarTitleDisplayMode(.inlineLarge)
         .searchable(text: $saisie, prompt: "Chaînes, films, séries, programmes")
-        .onSubmit(of: .search) { modele.prefs.retenirRecherche(saisie) }
         .task(id: "\(net) \(modele.edition)") { await chercher() }
     }
 
@@ -58,29 +57,8 @@ struct Recherche: View {
         } else { Rien(icone: "magnifyingglass", titre: t, detail: "Essaie un autre mot, ou le début du titre.") }
     }
 
-    @ViewBuilder private var recentes: some View {
-        let l = modele.prefs.recherches
-        if l.isEmpty { Rien(icone: "magnifyingglass", titre: "Que veux-tu regarder ?", detail: "Un titre, une chaîne, un pays, un match : tout se cherche ici.").padding(.top, 120) } else {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Dernières recherches").font(.velvo(22, .gras))
-                    Spacer()
-                    Button("Effacer") { withAnimation(.snappy) { modele.prefs.recherches = [] } }.font(.velvo(16)).foregroundStyle(Teinte.secondaire).frame(minHeight: 44)
-                }
-                ForEach(l, id: \.self) { t in
-                    Button { saisie = t } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "clock").font(.system(size: 17)).foregroundStyle(Teinte.secondaire)
-                            Text(t).font(.velvo(18))
-                            Spacer()
-                        }
-                        .frame(minHeight: 50).contentShape(.rect)
-                    }
-                    .buttonStyle(Appui())
-                }
-            }
-            .padding(.horizontal, marge)
-        }
+    private var accueil: some View {
+        Rien(icone: "magnifyingglass", titre: "Que veux-tu regarder ?", detail: "Un titre, une chaîne, un pays, un match : tout se cherche ici.").padding(.top, 120)
     }
 
     @ViewBuilder private func resultats(_ r: Trouve) -> some View {
@@ -90,7 +68,7 @@ struct Recherche: View {
         if !x.chaines.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 titre("Chaînes", x.chaines.count)
-                ForEach(x.chaines.prefix(toutes ? 200 : 5)) { c in LigneChaine(c: c) { garder(); modele.lecture.chaine(c, dans: .toutes) }.frame(height: agrandi(52)).padding(.trailing, 8) }
+                ForEach(x.chaines.prefix(toutes ? 200 : 5)) { c in LigneChaine(c: c) { modele.lecture.chaine(c, dans: .toutes) }.frame(height: agrandi(52)).padding(.trailing, 8) }
                 if x.chaines.count > 5, !toutes { Button("Voir les \(x.chaines.count) chaînes") { withAnimation(.snappy) { toutes = true } }.font(.velvo(16, .demi)).frame(minHeight: 44).padding(.horizontal, marge) }
             }
         }
@@ -104,7 +82,7 @@ struct Recherche: View {
             VStack(alignment: .leading, spacing: 4) {
                 titre("Catégories", nil)
                 ForEach(r.categories) { k in
-                    Button { garder(); navigation.ouvrir(k, en: modele.prefs.presentation(k.genre)) } label: {
+                    Button { navigation.ouvrir(k, en: modele.prefs.presentation(k.genre)) } label: {
                         HStack(spacing: 12) {
                             ImageCategorie(genre: k.genre, images: modele.etalage.images(k.id), nom: k.titre, largeur: 58, hauteur: 37, rayon: 8)
                             VStack(alignment: .leading, spacing: 1) {
@@ -121,7 +99,6 @@ struct Recherche: View {
         }
     }
 
-    private func garder() { modele.prefs.retenirRecherche(saisie) }
     private func titre(_ t: String, _ n: Int?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             Text(t).font(.velvo(20, .gras)).tracking(-0.3)
@@ -132,7 +109,7 @@ struct Recherche: View {
     private func affiches(_ t: String, _ l: [Oeuvre], _ g: Genre) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             titre(t, l.count)
-            ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 10) { ForEach(l) { o in CaseOeuvre(u: Une(genre: g, oeuvre: o), largeur: 100).simultaneousGesture(TapGesture().onEnded { garder() }) } }.padding(.horizontal, marge) }
+            ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 10) { ForEach(l) { o in CaseOeuvre(u: Une(genre: g, oeuvre: o), largeur: 100) } }.padding(.horizontal, marge) }
                 .scrollIndicators(.hidden).scrollClipDisabled()
         }
     }

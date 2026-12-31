@@ -606,10 +606,11 @@ import XCTest
         XCTAssertTrue(film.exists && film.isHittable, "la catégorie ouverte s’est perdue")
         photo("166-films")
 
-        // Une chaîne regardée, puis refermée.
+        // Rien n’est retenu de ce que l’on a cherché. Puis une chaîne, regardée et refermée.
         chercher("")
-        present(a.staticTexts["Dernières recherches"].firstMatch, "les dernières recherches")
-        photo("167-dernieres-recherches")
+        present(a.staticTexts["Que veux-tu regarder ?"].firstMatch, "une page vide")
+        XCTAssertFalse(bouton("mar").exists, "la recherche d’avant est encore là")
+        photo("167-rien-de-retenu")
         champ.typeText("hexa 4k")
         let chaine = bouton("HEXA, 4K")
         toucher(chaine, "une chaîne")

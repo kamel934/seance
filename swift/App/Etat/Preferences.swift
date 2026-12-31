@@ -24,7 +24,6 @@ import VelvoCoeur
     var avancements: Avancements = [:] { didSet { garder() } }
     /// Version choisie à la main : titre et signature.
     var versions: [String: String] = [:] { didSet { garder() } }
-    var recherches: [String] = [] { didSet { garder() } }
     var derniereChaine: String? { didSet { garder() } }
     var tri = Tri.ajout { didSet { garder() } }
     var groupe: Groupe? { didSet { garder() } }
@@ -46,7 +45,7 @@ import VelvoCoeur
     private struct Copie: Codable {
         var maListe: [String]?, chainesFavorites: [String]?, epinglees: [String]?, masquees: Set<String>?, ecartes: [Genre: Set<String>]?, maisons: [Genre: String]?
         var presentations: [Genre: Presentation]?, enPaysage: Bool?, arrierePlan: Bool?
-        var avancements: Avancements?, versions: [String: String]?, recherches: [String]?, derniereChaine: String?, tri: Tri?, groupe: Groupe?
+        var avancements: Avancements?, versions: [String: String]?, derniereChaine: String?, tri: Tri?, groupe: Groupe?
         var langues: Langues?, languesChoisies: [String: Langues]?, formats: [String: Format]?, hls: HabitudesHls?, source: String?, rappels: Set<String>?, suivis: [String: Suivi]?
     }
     @ObservationIgnored private var attente: Task<Void, Never>?
@@ -63,7 +62,7 @@ import VelvoCoeur
             (maListe, chainesFavorites, epinglees, masquees) = (c.maListe ?? [], c.chainesFavorites ?? [], c.epinglees ?? [], c.masquees ?? [])
             (ecartes, maisons, avancements, versions) = (c.ecartes ?? [:], c.maisons ?? [:], c.avancements ?? [:], c.versions ?? [:])
             (presentations, enPaysage, arrierePlan) = (c.presentations ?? [:], c.enPaysage ?? true, c.arrierePlan ?? false)
-            (recherches, derniereChaine, tri, groupe) = (c.recherches ?? [], c.derniereChaine, c.tri ?? .ajout, c.groupe)
+            (derniereChaine, tri, groupe) = (c.derniereChaine, c.tri ?? .ajout, c.groupe)
             (langues, languesChoisies, formats) = (c.langues ?? langues, c.languesChoisies ?? [:], c.formats ?? [:])
             (hls, source, rappels, suivis) = (c.hls ?? HabitudesHls(), c.source, c.rappels ?? [], c.suivis ?? [:])
         }
@@ -81,7 +80,7 @@ import VelvoCoeur
 
     /// Tout de suite : l’appli part en arrière-plan.
     func ecrire() {
-        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, presentations: presentations, enPaysage: enPaysage, arrierePlan: arrierePlan, avancements: avancements, versions: versions, recherches: recherches, derniereChaine: derniereChaine, tri: tri, groupe: groupe, langues: langues, languesChoisies: languesChoisies, formats: formats, hls: hls, source: source, rappels: rappels, suivis: suivis)
+        let c = Copie(maListe: maListe, chainesFavorites: chainesFavorites, epinglees: epinglees, masquees: masquees, ecartes: ecartes, maisons: maisons, presentations: presentations, enPaysage: enPaysage, arrierePlan: arrierePlan, avancements: avancements, versions: versions, derniereChaine: derniereChaine, tri: tri, groupe: groupe, langues: langues, languesChoisies: languesChoisies, formats: formats, hls: hls, source: source, rappels: rappels, suivis: suivis)
         try? JSONEncoder().encode(c).write(to: Self.fichier, options: .atomic)
     }
 
@@ -103,15 +102,11 @@ import VelvoCoeur
             epinglees.removeAll { $0 == id }
         }
     }
-    func retenirRecherche(_ t: String) {
-        let t = t.trimmingCharacters(in: .whitespaces)
-        if t.count > 1 { recherches = Array(([t] + recherches.filter { $0.lowercased() != t.lowercased() }).prefix(8)) }
-    }
     /// Une appli neuve.
     func oublierTout() {
         (maListe, chainesFavorites, epinglees, masquees, ecartes, maisons) = ([], [], [], [], [:], [:])
         (presentations, enPaysage, arrierePlan) = ([:], true, false)
-        (avancements, versions, recherches, derniereChaine, tri, groupe) = ([:], [:], [], nil, .ajout, nil)
+        (avancements, versions, derniereChaine, tri, groupe) = ([:], [:], nil, .ajout, nil)
         (langues, languesChoisies, formats) = (Self.languesDeDepart, [:], [:])
         (hls, source, rappels, suivis) = (HabitudesHls(), nil, [], [:])
     }
