@@ -10,7 +10,8 @@
   {"partie": "direct", "essais": "test2Connexion test4Direct test5Lecteur"},
   {"partie": "films", "essais": "test2Connexion test6Films test7Film testSerie testGroupes testTraduction"},
   {"partie": "boutons", "essais": "test2Connexion testBoutons testFormat"},
-  {"partie": "vlc", "essais": "testVlcDirect testVlcFilm testVlcSecours"},
+  {"partie": "vlc", "essais": "testVlcDirect testVlcFilm testVlcFormat testVlcSecours"},
+  {"partie": "sous-ios26-vlc", "essais": "testVlcDirect testVlcFilm testVlcFormat testVlcSecours", "ios": "26"},
   {"partie": "demo", "essais": "test0M3u test2Connexion", "film": "test9Demo"},
   {"partie": "accueil", "essais": "test1MauvaisCodes test2Connexion test3Accueil test8Pages testRevoir"}
 ]

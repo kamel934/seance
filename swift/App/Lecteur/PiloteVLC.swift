@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 import VelvoCoeur
@@ -169,8 +170,24 @@ final class PiloteVLC: Pilote {
         guard lance, let ms = lecteur?.time.value?.doubleValue else { return }
         ici = ms / 1000
         signaler(.temps(position: ici, charge: ici, duree: duree))
-        dessin.placerSousTitres()
+        dessin.placer()
+        #if DEBUG
+        tenirJournal()
+        #endif
     }
+    #if DEBUG
+    /// Où VLC pose l’image, et ce qu’iOS y montre : de quoi savoir, dans un essai où elle a la mauvaise forme, lequel s’est trompé.
+    private func tenirJournal() {
+        guard let f = ProcessInfo.processInfo.environment["VELVO_JOURNAL"], let h = FileHandle(forWritingAtPath: f) else { return }
+        for v in dessin.subviews.flatMap(\.subviews) {
+            guard let c = v.layer as? AVSampleBufferDisplayLayer else { continue }
+            let dedans = (c.sublayers ?? []).map { "\($0.frame)" }.joined(separator: " ")
+            let ligne = "VLC \(Date.now.formatted(.iso8601.time(includingFractionalSeconds: true))) format=\(format.rawValue) imposees=\(imposees) place=\(dessin.bounds.size) image=\(v.frame) \(c.videoGravity.rawValue) dedans=\(dedans)\n"
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: Data(ligne.utf8))
+        }
+    }
+    #endif
     /// De 0 à 1.
     fileprivate func charge(_ v: Float) {
         if v >= 1 { recharge = true }
@@ -290,11 +307,15 @@ final class DessinVLC: UIView, @preconcurrency VLCPictureInPictureDrawable, @pre
     private var hauteur: CGFloat = 0
     func monterSousTitres(de h: CGFloat) {
         hauteur = h
-        UIView.animate(withDuration: 0.25) { self.placerSousTitres() }
+        UIView.animate(withDuration: 0.25) { self.placer() }
     }
-    /// VLC les écrit dans une vue à lui, posée sur l’image, qu’il refait à chaque vidéo.
-    func placerSousTitres() {
-        for v in subviews.flatMap(\.subviews) where String(describing: type(of: v)).contains("Subpicture") { v.transform = CGAffineTransform(translationX: 0, y: -hauteur) }
+    /// VLC refait ses vues à chaque vidéo : l’image, et les sous-titres posés dessus.
+    func placer() {
+        for v in subviews.flatMap(\.subviews) {
+            // La place qu’il donne à l’image a déjà la bonne forme : elle la remplit. De lui-même, iOS y garderait un moment les proportions d’avant.
+            if let c = v.layer as? AVSampleBufferDisplayLayer, c.videoGravity != .resize { c.videoGravity = .resize }
+            if String(describing: type(of: v)).contains("Subpicture") { v.transform = CGAffineTransform(translationX: 0, y: -hauteur) }
+        }
     }
 
     func rapetisser() {

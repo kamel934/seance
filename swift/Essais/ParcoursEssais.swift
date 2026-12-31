@@ -1051,25 +1051,28 @@ import XCTest
         let x = part(vives.map { $0 % n }), y = part(vives.map { $0 / n })
         return couche ? (y, x) : (x, y)
     }
-    /// L’image finit par couvrir cette part de la largeur, et toute la hauteur.
+    /// L’image finit par couvrir cette part de la largeur, et toute la hauteur. Elle doit y rester : elle passe parfois par la bonne forme, puis reprend celle d’avant.
     private func couvre(_ voulue: Double, _ nom: String, ligne: UInt = #line) {
         sansCommandes()
-        let limite = Date().addingTimeInterval(15)
-        var c = couverture
-        while abs(c.largeur - voulue) > 0.02 || c.hauteur < 0.98, Date() < limite {
-            attendre(0.5)
+        let limite = Date().addingTimeInterval(20)
+        var c = couverture, vues = [c], bonnes = 0
+        while bonnes < 3, Date() < limite {
+            bonnes = abs(c.largeur - voulue) <= 0.02 && c.hauteur >= 0.98 ? bonnes + 1 : 0
+            attendre(0.6)
             c = couverture
+            vues.append(c)
         }
-        print("MESURE \(nom) : \(c.largeur) sur \(c.hauteur)")
-        photo(nom, apres: 0.3)
+        photo(nom, apres: 0)
+        print("MESURE \(nom) : \(vues.map { "\($0.largeur)×\($0.hauteur)" }.joined(separator: " "))")
         XCTAssertEqual(c.largeur, voulue, accuracy: 0.02, "\(nom) : la largeur de l’image", line: ligne)
         XCTAssertGreaterThanOrEqual(c.hauteur, 0.98, "\(nom) : la hauteur de l’image", line: ligne)
     }
 
-    /// Chaque format montre ce qu’il annonce, avec le lecteur de l’iPhone puis avec VLC ; et chaque chaîne retient le sien.
+    /// Couché, l’écran fait 956 sur 440 : une image 16/9 en couvre 82 %, une 4/3 61 %. Debout, sa place est en 16/9.
+    private static let (large, carre, carreDebout) = (0.818, 0.614, 0.75)
+
+    /// Chaque format montre ce qu’il annonce, et chaque chaîne retient le sien.
     func testFormat() {
-        // Couché, l’écran fait 956 sur 440 : une image 16/9 en couvre 82 %, une 4/3 61 %. Debout, sa place est en 16/9.
-        let (large, carre, carreDebout) = (0.818, 0.614, 0.75)
         XCUIDevice.shared.orientation = .portrait
         ouvrir()
         onglet("Direct")
@@ -1079,7 +1082,7 @@ import XCTest
         depart("la chaîne")
         // À la seconde chance, elle garde le format du premier essai.
         choisir("Format", "Entière", garder: "190-menu-format")
-        couvre(large, "191-direct-entiere")
+        couvre(Self.large, "191-direct-entiere")
         choisir("Format", "Étirer")
         dit("Format", "Étirer")
         couvre(1, "191-direct-etirer")
@@ -1088,12 +1091,12 @@ import XCTest
         couvre(1, "191-direct-remplir")
         choisir("Format", "4:3")
         dit("Format", "4:3")
-        couvre(carre, "191-direct-carre")
+        couvre(Self.carre, "191-direct-carre")
         // Deux doigts, ou les flèches, remplissent l’écran puis rendent à l’image le format qu’elle avait.
         video.pinch(withScale: 2, velocity: 2)
         couvre(1, "192-deux-doigts-ecartes")
         video.pinch(withScale: 0.5, velocity: -2)
-        couvre(carre, "192-deux-doigts-serres")
+        couvre(Self.carre, "192-deux-doigts-serres")
         commandes()
         toucher(a.buttons["Remplir l’écran"].firstMatch, "remplir l’écran")
         dit("Format", "Remplir")
@@ -1104,7 +1107,7 @@ import XCTest
         // La chaîne d’à côté n’a rien demandé.
         toucher(a.buttons["Chaîne suivante"].firstMatch, "chaîne suivante")
         dit("Format", "Entière")
-        couvre(large, "193-autre-chaine")
+        couvre(Self.large, "193-autre-chaine")
         fermerLecteur()
 
         // L’appli relancée n’a rien oublié.
@@ -1116,18 +1119,22 @@ import XCTest
         sens(false, "la chaîne")
         depart("la chaîne, debout", debout: true)
         dit("Format", "4:3")
-        couvre(carreDebout, "194-direct-debout")
+        couvre(Self.carreDebout, "194-direct-debout")
         fermerLecteur()
+    }
 
-        // Avec VLC, qui doit suivre quand l’écran tourne.
+    /// Les mêmes formats avec VLC, qui doit suivre quand l’écran tourne, et sans attendre l’image suivante.
+    func testVlcFormat() {
+        XCUIDevice.shared.orientation = .portrait
+        ouvrir(couche: false)
         film("dernier mer\n", "Le Dernier Méridien, 2026")
         sens(false, "le film")
         depart("le film", debout: true)
         choisir("Format", "4:3")
         dit("Format", "4:3")
-        couvre(carreDebout, "195-vlc-debout")
+        couvre(Self.carreDebout, "195-vlc-debout")
         tourner(debout: false)
-        couvre(carre, "195-vlc-carre")
+        couvre(Self.carre, "195-vlc-carre")
         choisir("Format", "Étirer")
         couvre(1, "195-vlc-etirer")
         tourner(debout: true)
@@ -1135,9 +1142,16 @@ import XCTest
         choisir("Format", "Entière")
         couvre(1, "195-vlc-entiere-debout")
         tourner(debout: false)
-        couvre(large, "195-vlc-entiere")
+        couvre(Self.large, "195-vlc-entiere")
         choisir("Format", "Remplir")
         couvre(1, "195-vlc-remplir")
+        // En pause, plus aucune image n’arrive : celle que l’on voit change quand même de forme.
+        commandes()
+        toucher(a.buttons["Pause"].firstMatch, "pause")
+        choisir("Format", "4:3")
+        couvre(Self.carre, "196-vlc-pause-carre")
+        choisir("Format", "Entière")
+        couvre(Self.large, "196-vlc-pause-entiere")
         fermerLecteur()
     }
 
